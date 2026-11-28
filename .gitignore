@@ -8,3 +8,6 @@ secrets.h
 build/
 __pycache__/
 .venv/
+bin/
+obj/
+publish/
