@@ -11,7 +11,7 @@ public static class PresenceRule
     /// </returns>
     public static bool? ShouldLight(string? availability)
     {
-        if (string.IsNullOrEmpty(availability)
+        if (string.IsNullOrWhiteSpace(availability)
             || string.Equals(availability, "PresenceUnknown", StringComparison.OrdinalIgnoreCase))
         {
             return null;
