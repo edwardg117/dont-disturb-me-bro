@@ -6,14 +6,14 @@
 
 #include <WiFi.h>
 
-#if defined(CONFIG_IDF_TARGET_ESP32C3)
-// XIAO ESP32-C3: D0..D10
-static const int kPadGpio[] = {2, 3, 4, 5, 6, 7, 21, 20, 8, 9, 10};
+#if defined(CONFIG_IDF_TARGET_ESP32C6)
+// XIAO ESP32-C6: D0..D10
+static const int kPadGpio[] = {0, 1, 2, 21, 22, 23, 16, 17, 19, 20, 18};
 #elif defined(CONFIG_IDF_TARGET_ESP32C5)
 // XIAO ESP32-C5: D0..D10
 static const int kPadGpio[] = {1, 0, 25, 7, 23, 24, 11, 12, 8, 9, 10};
 #else
-#error "pin-probe supports only XIAO ESP32-C3 and XIAO ESP32-C5"
+#error "pin-probe supports only XIAO ESP32-C6 and XIAO ESP32-C5"
 #endif
 
 static const int kPadCount = sizeof(kPadGpio) / sizeof(kPadGpio[0]);

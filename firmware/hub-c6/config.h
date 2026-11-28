@@ -1,4 +1,4 @@
-// Hub (XIAO ESP32-C3) pin configuration.
+// Hub (XIAO ESP32-C6) pin configuration.
 #pragma once
 
 // GPIO the button is wired to.

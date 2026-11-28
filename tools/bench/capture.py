@@ -15,7 +15,13 @@ def main() -> int:
     if len(sys.argv) != 3:
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    port, seconds = sys.argv[1], float(sys.argv[2])
+    port = sys.argv[1]
+    try:
+        seconds = float(sys.argv[2])
+    except ValueError:
+        print(f"SECONDS must be a number, got {sys.argv[2]!r}\n", file=sys.stderr)
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
 
     ser = serial.Serial()
     ser.port = port
@@ -23,7 +29,12 @@ def main() -> int:
     ser.timeout = 0.2
     ser.dtr = False
     ser.rts = False
-    ser.open()
+    try:
+        ser.open()
+    except serial.SerialException as e:
+        print(f"cannot open {port}: {e}\n", file=sys.stderr)
+        print(__doc__.strip(), file=sys.stderr)
+        return 1
     try:
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:

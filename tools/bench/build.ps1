@@ -1,15 +1,15 @@
 # Compile (and optionally upload) a sketch with the right FQBN and libraries.
 #
-#   tools/bench/build.ps1 -Sketch hub-c3 -Board c3
-#   tools/bench/build.ps1 -Sketch probe/pin-probe -Board c5 -Port COM7 -Upload
+#   powershell -ExecutionPolicy Bypass -File tools/bench/build.ps1 -Sketch hub-c6 -Board c6
+#   powershell -ExecutionPolicy Bypass -File tools/bench/build.ps1 -Sketch probe/pin-probe -Board c5 -Port COM7 -Upload
 
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('hub-c3', 'sign-c5', 'probe/pin-probe')]
+    [ValidateSet('hub-c6', 'sign-c5', 'probe/pin-probe')]
     [string]$Sketch,
 
     [Parameter(Mandatory = $true)]
-    [ValidateSet('c3', 'c5')]
+    [ValidateSet('c6', 'c5')]
     [string]$Board,
 
     [string]$Port,
@@ -19,11 +19,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# USB CDC on boot must be enabled so Serial is the USB port. The option value
-# that means "Enabled" differs per board in esp32 core 3.3.12 boards.txt:
-# on the C3 it is CDCOnBoot=default, on the C5 it is CDCOnBoot=cdc.
+# USB CDC on boot must be enabled so Serial is the USB port. The menu value
+# that means "Enabled" varies per board in the esp32 core (on the XIAO C3 it is
+# "default"), so check boards.txt; in core 3.3.12 it is CDCOnBoot=cdc for both
+# the XIAO C6 and C5.
 $fqbn = @{
-    'c3' = 'esp32:esp32:XIAO_ESP32C3:CDCOnBoot=default'
+    'c6' = 'esp32:esp32:XIAO_ESP32C6:CDCOnBoot=cdc'
     'c5' = 'esp32:esp32:XIAO_ESP32C5:CDCOnBoot=cdc'
 }[$Board]
 
