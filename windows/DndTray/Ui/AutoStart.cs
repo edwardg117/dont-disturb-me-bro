@@ -11,8 +11,16 @@ public static class AutoStart
     internal const string ValueName = "DndSign";
     internal const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
-    /// <summary>Writes the quoted exe path when enabled; removes the value when disabled.</summary>
-    public static void Apply(bool enabled, string exePath) => Apply(enabled, exePath, new RegistryRunKey());
+    /// <summary>
+    /// Writes the quoted exe path when enabled; removes the value when disabled. Does nothing in Debug builds, so
+    /// developer runs from <c>bin\Debug</c> never register a start-up entry (the menu tick is still saved).
+    /// </summary>
+    public static void Apply(bool enabled, string exePath)
+    {
+#if !DEBUG
+        Apply(enabled, exePath, new RegistryRunKey());
+#endif
+    }
 
     /// <summary>The Run value for <paramref name="exePath"/>: the path in quotes, so spaces are safe.</summary>
     internal static string ValueFor(string exePath) => "\"" + exePath + "\"";

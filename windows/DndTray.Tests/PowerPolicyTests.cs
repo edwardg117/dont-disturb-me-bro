@@ -12,7 +12,7 @@ public class PowerPolicyTests
     [InlineData(AppEvent.Suspend, new[] { PowerAction.SignOff })]
     [InlineData(AppEvent.SessionEnding, new[] { PowerAction.SignOff })]
     [InlineData(AppEvent.Exit, new[] { PowerAction.SignOff })]
-    [InlineData(AppEvent.Resume, new[] { PowerAction.ReapplyTeams, PowerAction.PollTeams })]
+    [InlineData(AppEvent.Resume, new[] { PowerAction.OpenGate, PowerAction.ReapplyTeams, PowerAction.PollTeams })]
     [InlineData(AppEvent.HubConnected, new[] { PowerAction.ReapplyTeams, PowerAction.PollTeams })]
     public void Actions_for_each_event_in_order(AppEvent e, PowerAction[] expected)
     {
@@ -46,6 +46,7 @@ public class PowerPolicyTests
         var rec = new Recorder();
         var handler = new PowerHandler(
             async () => { await Task.Delay(50); rec.Add("off"); return true; },
+            () => { },
             () => rec.Add("reapply"),
             () => { rec.Add("poll"); return Task.CompletedTask; },
             TimeSpan.FromSeconds(1));
@@ -60,6 +61,7 @@ public class PowerPolicyTests
     {
         var handler = new PowerHandler(
             () => new TaskCompletionSource<bool>().Task, // never completes
+            () => { },
             () => { },
             () => Task.CompletedTask,
             TimeSpan.FromMilliseconds(200));
@@ -89,6 +91,7 @@ public class PowerPolicyTests
                     return true;
                 },
                 () => { },
+                () => { },
                 () => Task.CompletedTask,
                 TimeSpan.FromSeconds(1));
 
@@ -109,6 +112,7 @@ public class PowerPolicyTests
         var handler = new PowerHandler(
             () => throw new InvalidOperationException("boom"),
             () => { },
+            () => { },
             () => Task.CompletedTask,
             TimeSpan.FromSeconds(1));
 
@@ -122,6 +126,7 @@ public class PowerPolicyTests
         var handler = new PowerHandler(
             () => Task.FromException<bool>(new IOException("port gone")),
             () => { },
+            () => { },
             () => Task.CompletedTask,
             TimeSpan.FromSeconds(1));
 
@@ -129,13 +134,14 @@ public class PowerPolicyTests
     }
 
     [Fact]
-    public async Task Resume_reapplies_before_polling_and_does_not_wait_for_the_poll()
+    public async Task Resume_opens_then_reapplies_then_polls_and_does_not_wait_for_the_poll()
     {
         var rec = new Recorder();
         var pollStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releasePoll = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var handler = new PowerHandler(
             () => { rec.Add("off"); return Task.FromResult(true); },
+            () => rec.Add("open"),
             () => rec.Add("reapply"),
             async () => { rec.Add("poll"); pollStarted.TrySetResult(); await releasePoll.Task; },
             TimeSpan.FromSeconds(1));
@@ -143,7 +149,7 @@ public class PowerPolicyTests
         handler.Handle(AppEvent.Resume); // returns although the poll is still blocked
 
         await pollStarted.Task.WaitAsync(Wait);
-        Assert.Equal(["reapply", "poll"], rec.Calls);
+        Assert.Equal(["open", "reapply", "poll"], rec.Calls);
         releasePoll.SetResult();
     }
 
@@ -154,6 +160,7 @@ public class PowerPolicyTests
         var polled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var handler = new PowerHandler(
             () => Task.FromResult(true),
+            () => { },
             () => rec.Add("reapply"),
             () => { rec.Add("poll"); polled.TrySetResult(); return Task.CompletedTask; },
             TimeSpan.FromSeconds(1));
@@ -169,6 +176,7 @@ public class PowerPolicyTests
     {
         var handler = new PowerHandler(
             () => Task.FromResult(true),
+            () => { },
             () => throw new InvalidOperationException("boom"),
             () => throw new InvalidOperationException("boom"),
             TimeSpan.FromSeconds(1));

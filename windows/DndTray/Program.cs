@@ -31,8 +31,11 @@ static class Program
         var hub = new HubConnection(new SerialHubTransportFactory(), HubRetryDelay);
         var (clientId, tenantId) = PresenceClient.LoadIds(Path.Combine(AppContext.BaseDirectory, "appsettings.json"));
         var presence = new PresenceClient(clientId, tenantId);
-        var follower = new TeamsFollower(presence, hub.SetAsync, TeamsPollInterval) { Enabled = settings.FollowTeams };
-        var power = new PowerHandler(() => hub.SetAsync(false), follower.ForceReapply, follower.PollOnceAsync, SignOffWait);
+        // The follower goes through the gate so nothing it sends can land after the sleep/logoff/exit SET 0.
+        // Manual toggles in TrayApp use the hub directly and are not gated.
+        var gate = new SignGate(hub.SetAsync);
+        var follower = new TeamsFollower(presence, gate.SendAsync, TeamsPollInterval) { Enabled = settings.FollowTeams };
+        var power = new PowerHandler(gate.CloseAndSignOffAsync, gate.Open, follower.ForceReapply, follower.PollOnceAsync, SignOffWait);
 
         // At start-up once the hub connects, and after every reconnect: re-apply Teams now, not at the next poll.
         hub.ConnectedChanged += connected =>
@@ -51,6 +54,8 @@ static class Program
                 power.Handle(ev);
             }
         };
+        // If the user then cancels the logoff, the gate stays closed and the sign stays off until the next resume
+        // or app restart. Accepted: a cancelled logoff is rare, and the sign can still be toggled by hand.
         SessionEndingEventHandler onSessionEnding = (_, _) => power.Handle(AppEvent.SessionEnding);
 
         using var stop = new CancellationTokenSource();
@@ -93,7 +98,8 @@ static class Program
             }
         }
 
-        // Exit: turn the sign off while the port is still open, then close the port before the mutex goes away.
+        // Exit: close the gate and turn the sign off while the port is still open (the loops are still running, so
+        // the gate is what stops a late poll), then cancel the loops and close the port before the mutex goes away.
         power.Handle(AppEvent.Exit);
         stop.Cancel();
         try
