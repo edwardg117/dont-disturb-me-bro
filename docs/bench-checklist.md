@@ -1,3 +1,16 @@
+# Before gifting (due Friday 4 December 2026)
+
+1. Wire the LED circuit on the sign board (see **Real LED circuit** below).
+2. Get the Application (client) ID and Directory (tenant) ID from the CTO and
+   publish with them:
+   `powershell -NoProfile -ExecutionPolicy Bypass -File windows/publish.ps1 -ClientId <client-id> -TenantId <tenant-id>`
+   (the script ends with `Teams IDs: set`).
+3. Do one real Teams sign-in with the published exe, ideally on a PC in the
+   company tenant.
+4. Run the owed checks below (both lists).
+5. Copy the whole `publish/` folder (`DndTray.exe` and `appsettings.json`)
+   to the recipient, with `docs/gift-setup.md`.
+
 # Bench checklist: firmware
 
 Hardware checks for the hub (XIAO ESP32-C6 with the button, COM3 on the
@@ -100,7 +113,7 @@ and the firmware scripts cannot open the hub.
 
 ## Verified (2026-11-28, by tests and script, no person)
 
-- [x] **Unit suite.** `dotnet test windows/DndSign.sln`. Expected: 161
+- [x] **Unit suite.** `dotnet test windows/DndSign.sln`. Expected: 188
   passed, 0 failed.
 - [x] **Real serial connection to the hub.** `DND_HW=1` set, then
   `dotnet test windows/DndSign.sln --filter FullyQualifiedName~HardwareTests`.
@@ -129,7 +142,8 @@ Record the date and result next to each item when done.
 - [ ] **Tray icon and tooltips.** Red dot when on, grey ring when off, grey
   ring with an orange "!" when the sign or hub is unreachable. Hover:
   `Do Not Disturb Sign — On`, `— Off`, `— Sign unreachable`, `— Button hub
-  not connected`. Check the "!" can be seen at real tray size. Result: ______
+  not connected`. Check the "!" can be seen at real tray size (100 % display
+  scaling, normal taskbar); if it cannot, report it. Result: ______
 - [ ] **Left-click toggles.** Each left-click on the icon turns the sign on
   or off, and the icon follows.
 - [ ] **Menu items.** Right-click: `Turn sign on/off` (greyed out when the
@@ -138,17 +152,27 @@ Record the date and result next to each item when done.
 - [ ] **Sign unplugged.** Unplug the sign. Expected: the "!" icon and
   `Sign unreachable` within about 6 s. Replug: back to red or grey without a
   click.
-- [ ] **Hub unplugged.** Unplug the hub. Expected: the "!" icon,
-  `Button hub not connected`, toggle greyed out. Replug: recovers by itself
-  within a few seconds.
-- [ ] **Exit.** Sign on, then Exit. Expected: the sign goes off and no ghost
-  icon is left in the tray (hover where it was).
-- [ ] **Teams IDs.** Put the CTO's Application (client) ID and Directory
-  (tenant) ID into `appsettings.json` next to the exe as `ClientId` and
-  `TenantId`, then restart the app. Expected: the menu reads
-  `Teams: not signed in`.
+- [ ] **Hub unplugged while the app runs.** Unplug the hub. Expected: no
+  crash or error box, the "!" icon, `Button hub not connected`, toggle greyed
+  out. Replug: recovers by itself within a few seconds.
+- [ ] **App started before the hub.** Exit the app, unplug the hub, start the
+  app, then plug the hub in. Expected: it connects by itself within a few
+  seconds (the "!" goes away) without restarting the app.
+- [ ] **Exit.** Sign on, then Exit. Expected: the icon disappears at once,
+  the sign goes off, and no ghost icon is left in the tray (hover where it
+  was).
+- [ ] **Teams IDs.** Publish with
+  `windows/publish.ps1 -ClientId <client-id> -TenantId <tenant-id>` (the CTO's
+  Application (client) ID and Directory (tenant) ID), then start the
+  published exe. Expected: the menu reads `Teams: not signed in`.
 - [ ] **Sign in.** `Sign in to Teams`. Expected: the browser opens, sign-in
   works, and the menu shows the current status (e.g. `Teams: Available`).
+- [ ] **Permission screen on first sign-in.** On the first sign-in with an
+  account (ideally the company tenant), note whether Microsoft shows a
+  permission/consent screen ("Read your presence information") and whether
+  a normal user may accept it or it says an admin must approve. If admin
+  approval is needed, the CTO must grant consent for the app registration
+  before gifting. Result: ______
 - [ ] **Teams lights the sign.** Set Teams to Do Not Disturb, then Busy.
   Expected: the sign lights within about 20 s. Set Available. Expected: it
   goes off within about 20 s.
@@ -164,9 +188,20 @@ Record the date and result next to each item when done.
 - [ ] **Wake while Busy.** Teams Busy, wake the PC. Expected: the sign comes
   back on shortly after waking.
 - [ ] **Lock.** Sign on, lock the PC (Win+L). Expected: no change.
-- [ ] **Sign out and in of Windows.** Expected: the sign goes off on sign
+- [ ] **Lock and unlock keep a manual override.** Teams Busy, sign lit,
+  click to turn it off. Lock the PC, wait over 20 s, unlock. Expected: the
+  sign is still off (the override survives) and the menu has no `(paused)`.
+- [ ] **Sign out and in of Windows.** Use the published exe (a debug build
+  never registers start-with-Windows). Expected: the sign goes off on sign
   out, and the app starts by itself after signing back in.
-- [ ] **Cancelled shutdown.** Start a shutdown and cancel it (for example
-  with an unsaved file open). Expected (accepted behaviour): the sign stays
-  off and Teams no longer drives it until the PC next wakes from sleep or the
-  app restarts; the button and a click still toggle it. Result: ______
+- [ ] **Cancelled shutdown.** Signed in to Teams, Teams Busy, sign lit. Start
+  a sign-out or shutdown and cancel it (for example with an unsaved file
+  open). Expected (accepted behaviour): the sign goes off and Teams
+  following is paused; the menu line reads e.g. `Teams: Busy (paused)` (only
+  when a Teams status is shown; `not signed in` and the like get no
+  `(paused)`). The button and a left-click still toggle the sign throughout.
+  Following resumes, and `(paused)` disappears, when the PC is next unlocked,
+  wakes from sleep, `Follow Teams` is unticked and ticked again, or the app
+  restarts; after unlock or wake the sign follows Teams at once, after the
+  re-tick at the next poll (within about 20 s). Check at least the unlock
+  case. Result: ______

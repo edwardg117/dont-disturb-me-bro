@@ -9,7 +9,9 @@ Merry Christmas! Three steps and you are done.
    fine; keep both files together) and double-click `DndTray.exe`. A small round icon appears by the
    clock (it may be hidden under the **^** arrow). From now on it starts with
    Windows by itself. Right-click the icon, choose **Sign in to Teams** and
-   sign in with your work account. You only do this once.
+   sign in with your work account. You only do this once. The first time,
+   Microsoft may show a permission screen asking to let the app see your
+   Teams status: accept it.
 
 The first time, Windows may say it "protected your PC" because the app comes
 from an unknown publisher. Click **More info**, then **Run anyway**.
@@ -40,3 +42,10 @@ Don't want Teams involved at all? Untick **Follow Teams** in the menu.
 - Locking your PC changes nothing, so the sign stays on during an in-person
   meeting.
 - The button works even when the app is closed.
+- If the button is unplugged or the PC is switched off, the sign turns
+  itself off within about five minutes, even if it was left on.
+- The menu says **Teams: not signed in**? Choose **Sign in to Teams** again.
+- The menu says **(paused)**, e.g. **Teams: Busy (paused)**? Teams is not
+  driving the sign for now (this can happen after a cancelled shutdown). It
+  starts again when you unlock or wake the PC, or untick and tick
+  **Follow Teams**. The button and the icon still work meanwhile.

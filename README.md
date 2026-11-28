@@ -137,17 +137,54 @@ dotnet build windows/DndSign.sln
 dotnet test windows/DndSign.sln
 # also talk to the real hub (sign powered; never opens COM4, see DND_HW_SKIP)
 $env:DND_HW = "1"; dotnet test windows/DndSign.sln --filter FullyQualifiedName~HardwareTests; Remove-Item Env:DND_HW
-# one self-contained exe plus appsettings.json in publish/
+```
+
+Publishing makes one self-contained `DndTray.exe` plus `appsettings.json`
+in `publish/` at the repo root:
+
+```powershell
+# with Teams: the Entra app registration's IDs (both or neither, each a GUID)
+powershell -NoProfile -ExecutionPolicy Bypass -File windows/publish.ps1 -ClientId <client-id> -TenantId <tenant-id>
+# without IDs: keeps the IDs from the previous publish/appsettings.json, if it had any
 powershell -NoProfile -ExecutionPolicy Bypass -File windows/publish.ps1
 ```
 
 Teams needs the Application (client) ID and Directory (tenant) ID of the
-Entra app registration (see the design spec). They go in `appsettings.json`
-next to `DndTray.exe` as `ClientId` and `TenantId`; with them empty the app
-still works, without Teams. Do not commit real IDs.
+Entra app registration (see the design spec). They are **not secrets**: the
+app is a public client with no client secret, and anyone with the exe can
+read them. They are still kept out of git: the script writes them only into
+`publish/appsettings.json` (git-ignored) as `ClientId` and `TenantId`, never
+into the tracked `windows/DndTray/appsettings.json`, which stays empty. The
+script ends by printing the exe path, its size and whether the IDs are
+`set` or `empty` (never the values), with a WARNING if they are empty. With
+empty IDs the app still works, without Teams (`Teams: not set up`).
+
+**Finding the hub (a deviation from the design).** The design planned to
+pick the hub by its USB vendor/product ID first. The app does not filter by
+USB ID: every 2 s until connected it lists all serial ports (sorted by name),
+opens each in turn at 115200 baud with DTR and RTS low (giving up on an open
+after 1 s), sends `HELLO`, and takes the first port that replies exactly
+`DND-HUB 1` within 1 s, ignoring any other lines before it. Ports that fail
+or stay silent are closed and skipped. So any other serial device on the PC
+briefly receives a `HELLO` line while the app is looking for the hub.
 
 Debug builds never write the start-up entry. A Release or published exe
 writes `DndSign` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
 each time it starts (untick **Start with Windows** to remove it). Settings are
 in `%AppData%\DndSign`, the Teams sign-in in `%LocalAppData%\DndSign`.
 `docs/gift-setup.md` is the card for the recipient.
+
+### Known limitations
+
+- Teams sign-in has not yet been tested against a real tenant.
+- The exe is unsigned, so Windows SmartScreen may warn on first run; it is
+  large (about 112 MB) because it bundles the .NET runtime.
+- No app icon (the exe has the default icon; the tray icon is drawn at run
+  time).
+- No log file; failures show only in the tray icon and menu.
+- A second Windows user signed in on the same PC sees `Button hub not
+  connected`: the first user's app holds the serial port.
+- The start-with-Windows entry stores the exe's full path and is rewritten
+  only when the app starts. If the exe is moved after it has run, Windows
+  keeps trying the old place at sign-in (and nothing starts) until the app
+  is run once from the new place.
