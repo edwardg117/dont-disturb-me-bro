@@ -2,6 +2,7 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #define DND_MAGIC 0xD7
@@ -29,4 +30,28 @@ inline bool dndValid(const uint8_t* data, size_t len, uint8_t expectedType) {
   DndMsg m;
   memcpy(&m, data, sizeof m);
   return m.magic == DND_MAGIC && m.type == expectedType && m.on <= 1;
+}
+
+// --- USB serial protocol (hub <-> PC) ---------------------------------------
+// 115200 baud, ASCII, one command per '\n'-terminated line, case-sensitive.
+
+enum DndCmd { CMD_HELLO, CMD_GET, CMD_SET_ON, CMD_SET_OFF, CMD_UNKNOWN };
+
+#define DND_HELLO_REPLY "DND-HUB 1"
+
+// line is one received line without its terminator ('\n', or '\r\n').
+// Anything that is not exactly a known command is CMD_UNKNOWN.
+inline DndCmd dndParseLine(const char* line) {
+  if (line == nullptr) return CMD_UNKNOWN;
+  if (strcmp(line, "HELLO") == 0) return CMD_HELLO;
+  if (strcmp(line, "GET") == 0) return CMD_GET;
+  if (strcmp(line, "SET 1") == 0) return CMD_SET_ON;
+  if (strcmp(line, "SET 0") == 0) return CMD_SET_OFF;
+  return CMD_UNKNOWN;
+}
+
+// Writes "STATE on=<0|1> link=<0|1> src=<src>\n" (terminator included, so the
+// line can go out in one write). Returns what snprintf returns.
+inline int dndFormatState(char* out, size_t n, bool on, bool link, const char* src) {
+  return snprintf(out, n, "STATE on=%d link=%d src=%s\n", on ? 1 : 0, link ? 1 : 0, src);
 }

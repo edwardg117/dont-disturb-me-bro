@@ -36,3 +36,45 @@ output to `build/`.
   `firmware/hub-c6/config.h`.
 - `python tools/bench/capture.py COM5 10` prints serial output for 10
   seconds without resetting the board.
+- `python tools/bench/hub_serial_test.py COM3` checks the hub's serial
+  protocol with the sign powered (`--no-sign` if it is off: expects
+  `link=0`). Add `--button` to finish by pressing the hub button when asked.
+
+## Connecting from a PC
+
+The hub's USB port is a serial port: 115200 baud, ASCII, one command per
+`\n`-terminated line (`\r\n` is accepted). Commands are case-sensitive.
+
+| PC sends | Hub replies |
+|---|---|
+| `HELLO` | `DND-HUB 1` |
+| `GET` | one state line |
+| `SET 1` / `SET 0` | one state line (`src=pc`), also when nothing changed |
+| anything else | `ERR` |
+
+State line: `STATE on=<0|1> link=<0|1> src=<boot|button|pc|phone>`, ending in
+a single `\n`. The hub also sends a state line, unprompted, whenever `on` or
+`link` changes (for example a button press). A `SET` that changes `on` gets
+exactly one state line: the reply. Lines starting with `#` are logs; ignore
+them. Lines longer than 63 characters, or containing a NUL byte, get `ERR`.
+
+**Open the port with RTS low or the hub reboots.** The C6's built-in
+USB-Serial/JTAG resets the chip when RTS is asserted, and pyserial's
+defaults assert it (and DTR). Measured on 2026-11-28 (state `on=1` before
+opening, then `GET` after):
+
+| DTR at open | RTS at open | Hub |
+|---|---|---|
+| low | low | keeps state |
+| high | low | keeps state |
+| low | high | reboots (`on=0 src=boot`) |
+| high | high (pyserial default) | reboots |
+
+So: pyserial `ser.dtr = False; ser.rts = False` before `ser.open()` (see
+`tools/bench/capture.py`); .NET `System.IO.Ports.SerialPort` with
+`DtrEnable = false`, `RtsEnable = false` and `Handshake.None` (the defaults).
+Never use RTS/CTS hardware handshake. Keep DTR low too.
+
+The hub never waits for the PC: if nothing is reading, output is dropped
+whole lines at a time. Send `HELLO` after opening and ignore anything that
+arrives before its `DND-HUB 1` reply.
