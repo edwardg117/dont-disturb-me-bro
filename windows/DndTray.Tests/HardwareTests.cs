@@ -36,19 +36,28 @@ public sealed class HardwareTests
 
         await using (var a = await Session.StartAsync(factory, _out, "A"))
         {
-            var initial = await a.NextStateAsync(_ => true);
-            _out.WriteLine($"A initial: {initial}");
+            try
+            {
+                var initial = await a.NextStateAsync(_ => true);
+                _out.WriteLine($"A initial: {initial}");
 
-            Assert.True(await a.Hub.SetAsync(true));
-            var on = await a.NextStateAsync(s => s.On);
-            Assert.Equal("pc", on.Source);
+                Assert.True(await a.Hub.SetAsync(true));
+                var on = await a.NextStateAsync(s => s.On);
+                Assert.Equal("pc", on.Source);
 
-            Assert.True(await a.Hub.SetAsync(false));
-            await a.NextStateAsync(s => !s.On);
+                Assert.True(await a.Hub.SetAsync(false));
+                await a.NextStateAsync(s => !s.On);
 
-            // Leave it on, then reconnect: a reboot would report on=0 src=boot.
-            Assert.True(await a.Hub.SetAsync(true));
-            await a.NextStateAsync(s => s.On);
+                // Leave it on, then reconnect: a reboot would report on=0 src=boot.
+                Assert.True(await a.Hub.SetAsync(true));
+                await a.NextStateAsync(s => s.On);
+            }
+            catch
+            {
+                // Failed before session B could switch it off: do it here, best effort, and keep the original failure.
+                await a.Hub.SetAsync(false);
+                throw;
+            }
         }
 
         await using (var b = await Session.StartAsync(factory, _out, "B"))
