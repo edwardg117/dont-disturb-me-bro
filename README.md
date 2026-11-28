@@ -126,3 +126,28 @@ Never use RTS/CTS hardware handshake. Keep DTR low too.
 The hub never waits for the PC: if nothing is reading, output is dropped
 whole lines at a time. Send `HELLO` after opening and ignore anything that
 arrives before its `DND-HUB 1` reply.
+
+## Windows tray app
+
+`windows/DndTray` is the tray app (C#, .NET 10 SDK, WinForms); tests are in
+`windows/DndTray.Tests`.
+
+```powershell
+dotnet build windows/DndSign.sln
+dotnet test windows/DndSign.sln
+# also talk to the real hub (sign powered; never opens COM4, see DND_HW_SKIP)
+$env:DND_HW = "1"; dotnet test windows/DndSign.sln --filter FullyQualifiedName~HardwareTests; Remove-Item Env:DND_HW
+# one self-contained exe plus appsettings.json in publish/
+powershell -NoProfile -ExecutionPolicy Bypass -File windows/publish.ps1
+```
+
+Teams needs the Application (client) ID and Directory (tenant) ID of the
+Entra app registration (see the design spec). They go in `appsettings.json`
+next to `DndTray.exe` as `ClientId` and `TenantId`; with them empty the app
+still works, without Teams. Do not commit real IDs.
+
+Debug builds never write the start-up entry. A Release or published exe
+writes `DndSign` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+each time it starts (untick **Start with Windows** to remove it). Settings are
+in `%AppData%\DndSign`, the Teams sign-in in `%LocalAppData%\DndSign`.
+`docs/gift-setup.md` is the card for the recipient.
