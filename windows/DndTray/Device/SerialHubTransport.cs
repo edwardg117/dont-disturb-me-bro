@@ -15,42 +15,28 @@ public sealed class SerialHubTransport : IHubTransport
         _reader = new StreamReader(port.BaseStream, Encoding.ASCII, detectEncodingFromByteOrderMarks: false, bufferSize: 256, leaveOpen: true);
     }
 
-    /// <summary>Opens <paramref name="name"/>, or returns null on any failure or if opening takes longer than <paramref name="timeout"/> (also the write timeout).</summary>
-    internal static SerialHubTransport? TryOpen(string name, TimeSpan timeout)
+    private static readonly TimeSpan WriteTimeout = TimeSpan.FromSeconds(1);
+
+    /// <summary>Opens <paramref name="name"/> synchronously; throws on failure. May block if the driver hangs.</summary>
+    internal static SerialHubTransport Open(string name)
     {
-        SerialPort port;
+        var port = new SerialPort(name, 115200)
+        {
+            // Leave DTR/RTS low so opening the port does not reset the hub.
+            DtrEnable = false,
+            RtsEnable = false,
+            NewLine = "\n",
+            WriteTimeout = (int)WriteTimeout.TotalMilliseconds,
+        };
         try
         {
-            port = new SerialPort(name, 115200)
-            {
-                // Leave DTR/RTS low so opening the port does not reset the hub.
-                DtrEnable = false,
-                RtsEnable = false,
-                NewLine = "\n",
-                WriteTimeout = (int)timeout.TotalMilliseconds,
-            };
-        }
-        catch (Exception)
-        {
-            return null;
-        }
-
-        var open = Task.Run(port.Open);
-        try
-        {
-            if (!open.Wait(timeout))
-            {
-                // Some drivers hang in Open; give up and clean up whenever it finishes.
-                open.ContinueWith(_ => port.Dispose(), TaskScheduler.Default);
-                return null;
-            }
-
+            port.Open();
             return new SerialHubTransport(port);
         }
-        catch (Exception)
+        catch
         {
             port.Dispose();
-            return null;
+            throw;
         }
     }
 
@@ -75,10 +61,24 @@ public sealed class SerialHubTransport : IHubTransport
     public void Dispose() => _port.Dispose();
 }
 
-/// <summary>Lists and opens real serial ports.</summary>
+/// <summary>Lists and opens real serial ports, giving up on an open after 1 s.</summary>
 public sealed class SerialHubTransportFactory : IHubTransportFactory
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(1);
+    private readonly Func<string, IHubTransport> _open;
+    private readonly TimeSpan _openTimeout;
+    private readonly HashSet<string> _pending = new(StringComparer.OrdinalIgnoreCase);
+
+    public SerialHubTransportFactory()
+        : this(SerialHubTransport.Open, TimeSpan.FromSeconds(1))
+    {
+    }
+
+    /// <param name="open">Opens a port synchronously, throwing on failure. Injected for tests.</param>
+    internal SerialHubTransportFactory(Func<string, IHubTransport> open, TimeSpan openTimeout)
+    {
+        _open = open;
+        _openTimeout = openTimeout;
+    }
 
     public IReadOnlyList<string> ListPorts()
     {
@@ -92,5 +92,55 @@ public sealed class SerialHubTransportFactory : IHubTransportFactory
         }
     }
 
-    public IHubTransport? TryOpen(string port) => SerialHubTransport.TryOpen(port, Timeout);
+    public IHubTransport? TryOpen(string port)
+    {
+        lock (_pending)
+        {
+            // An earlier open on this port is still hung in the driver: don't pile another blocked thread on it.
+            if (_pending.Contains(port))
+            {
+                return null;
+            }
+        }
+
+        var open = Task.Run(() => _open(port));
+        try
+        {
+            if (open.Wait(_openTimeout))
+            {
+                return open.Result;
+            }
+        }
+        catch (Exception)
+        {
+            return null; // the open failed; Wait observed the exception
+        }
+
+        lock (_pending)
+        {
+            _pending.Add(port);
+        }
+
+        open.ContinueWith(
+            t =>
+            {
+                lock (_pending)
+                {
+                    _pending.Remove(port);
+                }
+
+                if (t.IsCompletedSuccessfully)
+                {
+                    t.Result.Dispose();
+                }
+                else
+                {
+                    _ = t.Exception; // observe, so no UnobservedTaskException
+                }
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.None,
+            TaskScheduler.Default);
+        return null;
+    }
 }

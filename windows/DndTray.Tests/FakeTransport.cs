@@ -23,6 +23,9 @@ public sealed class FakeTransport : IHubTransport
 
     public bool Disposed { get; private set; }
 
+    /// <summary>A line whose write never completes and ignores cancellation, like a wedged driver.</summary>
+    public string? HangOnWrite { get; set; }
+
     /// <summary>Never answers anything.</summary>
     public static Func<string, IEnumerable<string>> Silent => _ => [];
 
@@ -57,6 +60,11 @@ public sealed class FakeTransport : IHubTransport
         }
 
         Written.Enqueue(line);
+        if (line == HangOnWrite)
+        {
+            return new TaskCompletionSource().Task;
+        }
+
         foreach (var reply in _responder(line))
         {
             _incoming.Writer.TryWrite(reply);

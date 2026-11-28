@@ -19,7 +19,7 @@ public sealed class HubConnectionTests : IAsyncDisposable
 
     public HubConnectionTests()
     {
-        _hub = new HubConnection(_factory, ShortRetry, ShortHandshake);
+        _hub = new HubConnection(_factory, ShortRetry, ShortHandshake) { WriteTimeout = ShortHandshake };
         _hub.ConnectedChanged += c => _connected.Writer.TryWrite((c, _hub.LastState));
         _hub.StateReceived += s => _states.Writer.TryWrite(s);
     }
@@ -57,6 +57,66 @@ public sealed class HubConnectionTests : IAsyncDisposable
         Assert.Equal("HELLO", Assert.Single(_factory.Opened("COM7")).Written.First());
     }
 
+    [Fact]
+    public async Task Hub_that_sends_state_before_hello_reply_is_accepted()
+    {
+        _factory.Plug("COM7", line => line == "HELLO"
+            ? ["STATE on=1 link=1 src=button", "junk", "DND-HUB 1"]
+            : FakeTransport.Hub()(line));
+
+        Start();
+
+        Assert.True(await NextConnected());
+        Assert.Equal(["HELLO", "GET"], Assert.Single(_factory.Opened("COM7")).Written);
+    }
+
+    [Fact]
+    public async Task Throwing_handlers_do_not_stop_reconnection()
+    {
+        _hub.ConnectedChanged += c =>
+        {
+            if (!c)
+            {
+                throw new InvalidOperationException("handler fault on disconnect");
+            }
+        };
+        _hub.StateReceived += _ => throw new InvalidOperationException("handler fault on state");
+        _factory.Plug("COM3", FakeTransport.Hub());
+
+        Start();
+
+        Assert.True(await NextConnected());
+        Assert.Equal(new HubState(false, true, "pc"), await NextState());
+        Assert.True(_hub.IsConnected); // the StateReceived fault did not drop the connection
+
+        _factory.Unplug("COM3");
+        _factory.Plug("COM9", FakeTransport.Hub("button"));
+
+        Assert.False(await NextConnected());
+        Assert.True(await NextConnected());
+        Assert.Equal(new HubState(false, true, "button"), await NextState());
+        Assert.False(_run!.IsCompleted);
+    }
+
+    [Fact]
+    public async Task Hung_set_write_times_out_and_does_not_block_disconnect()
+    {
+        _factory.Plug("COM7", FakeTransport.Hub());
+
+        Start();
+
+        Assert.True(await NextConnected());
+        var hub = Assert.Single(_factory.Opened("COM7"));
+        hub.HangOnWrite = "SET 1";
+
+        Assert.False(await _hub.SetAsync(true).WaitAsync(Safety));
+
+        _factory.Unplug("COM7");
+        Assert.False(await NextConnected());
+        Assert.True(hub.Disposed);
+    }
+
+    /// <summary>A port answering anything but <c>DND-HUB 1</c> is skipped once the handshake times out.</summary>
     [Fact]
     public async Task Wrong_reply_is_not_the_hub()
     {

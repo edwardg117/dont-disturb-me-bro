@@ -40,6 +40,9 @@ public sealed class HubConnection
 
     public HubState? LastState => _lastState;
 
+    /// <summary>How long a write may take before it is abandoned. Settable for tests.</summary>
+    internal TimeSpan WriteTimeout { get; init; } = TimeSpan.FromSeconds(1);
+
     /// <summary>Scans, connects and reads until <paramref name="ct"/> is cancelled, then completes normally.</summary>
     public Task RunAsync(CancellationToken ct) => Task.Run(() => ScanLoopAsync(ct), CancellationToken.None);
 
@@ -100,7 +103,7 @@ public sealed class HubConnection
         {
             return await WriteAsync(transport, HubProtocol.Set(on), CancellationToken.None);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception)
         {
             return false;
         }
@@ -122,10 +125,10 @@ public sealed class HubConnection
                     return false;
                 }
 
-                line = line.TrimEnd('\r');
-                if (!HubProtocol.IsLog(line))
+                // The hub may push STATE lines or logs before its reply; only the exact reply counts.
+                if (line.TrimEnd('\r') == HubProtocol.HelloReply)
                 {
-                    return line == HubProtocol.HelloReply;
+                    return true;
                 }
             }
         }
@@ -144,7 +147,7 @@ public sealed class HubConnection
         _transport = transport;
         try
         {
-            ConnectedChanged?.Invoke(true);
+            Raise(ConnectedChanged, true);
             await WriteAsync(transport, HubProtocol.Get, ct);
             while (true)
             {
@@ -157,7 +160,7 @@ public sealed class HubConnection
                 if (HubProtocol.TryParseState(line, out var state))
                 {
                     _lastState = state;
-                    StateReceived?.Invoke(state);
+                    Raise(StateReceived, state);
                 }
             }
         }
@@ -181,14 +184,27 @@ public sealed class HubConnection
                 _writeLock.Release();
             }
 
-            ConnectedChanged?.Invoke(false);
+            Raise(ConnectedChanged, false);
         }
     }
 
-    /// <summary>Writes under the lock; returns false if <paramref name="transport"/> is no longer the connected one.</summary>
+    /// <summary>
+    /// Writes under the lock, waiting at most <see cref="WriteTimeout"/>. Returns false if <paramref name="transport"/>
+    /// is no longer the connected one or the write timed out; a hung write is abandoned so disconnect can proceed.
+    /// </summary>
     private async Task<bool> WriteAsync(IHubTransport transport, string line, CancellationToken ct)
     {
-        await _writeLock.WaitAsync(ct);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(WriteTimeout);
+        try
+        {
+            await _writeLock.WaitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return false;
+        }
+
         try
         {
             if (!ReferenceEquals(_transport, transport))
@@ -196,12 +212,43 @@ public sealed class HubConnection
                 return false;
             }
 
-            await transport.WriteLineAsync(line, ct);
-            return true;
+            var write = transport.WriteLineAsync(line, timeout.Token);
+            try
+            {
+                await write.WaitAsync(timeout.Token);
+                return true;
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                // Observe the abandoned write so a later fault (e.g. port closed) is not unobserved.
+                _ = write.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+                return false;
+            }
         }
         finally
         {
             _writeLock.Release();
+        }
+    }
+
+    /// <summary>Invokes each handler separately so one faulting handler neither skips the others nor breaks the I/O loop.</summary>
+    private static void Raise<T>(Action<T>? handlers, T value)
+    {
+        if (handlers is null)
+        {
+            return;
+        }
+
+        foreach (var handler in handlers.GetInvocationList().Cast<Action<T>>())
+        {
+            try
+            {
+                handler(value);
+            }
+            catch (Exception)
+            {
+                // A subscriber bug must not stop reconnection.
+            }
         }
     }
 }
