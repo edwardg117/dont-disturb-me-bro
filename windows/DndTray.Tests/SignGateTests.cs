@@ -186,6 +186,91 @@ public class SignGateTests
     }
 
     [Fact]
+    public async Task Open_reports_whether_it_was_closed_and_raises_changes()
+    {
+        var gate = new SignGate(new Hub().SetAsync);
+        var changes = new List<bool>();
+        gate.OpenChanged += open => changes.Add(open);
+
+        Assert.False(gate.Open()); // already open: no-op, no event
+        await gate.CloseAndSignOffAsync();
+        await gate.CloseAndSignOffAsync(); // already closed: no second event
+        Assert.True(gate.Open());
+        Assert.False(gate.Open());
+
+        Assert.Equal([false, true], changes);
+    }
+
+    [Fact]
+    public async Task Throwing_change_handler_does_not_break_the_gate()
+    {
+        var hub = new Hub();
+        var gate = new SignGate(hub.SetAsync);
+        gate.OpenChanged += _ => throw new InvalidOperationException("boom");
+
+        Assert.True(await gate.CloseAndSignOffAsync());
+        Assert.True(gate.Open());
+        Assert.Equal([false], hub.Sent);
+    }
+
+    [Fact]
+    public async Task Lock_and_unlock_with_gate_open_keep_a_manual_override()
+    {
+        var hub = new Hub();
+        var gate = new SignGate(hub.SetAsync);
+        var follower = new TeamsFollower(new BusySource(), gate.SendAsync, TimeSpan.FromMilliseconds(1));
+        await follower.PollOnceAsync(); // Teams: on
+        await hub.SetAsync(false); // the user toggles the sign off by hand (not gated)
+
+        HandlerFor(gate, follower, TimeSpan.FromSeconds(1)).Handle(AppEvent.Unlock);
+        await follower.PollOnceAsync(); // a later regular poll: Teams unchanged
+
+        Assert.Equal([true, false], hub.Sent); // the manual off survived
+    }
+
+    [Fact]
+    public async Task Unlock_after_a_cancelled_logoff_resumes_following()
+    {
+        var hub = new Hub();
+        var gate = new SignGate(hub.SetAsync);
+        var polled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var follower = new TeamsFollower(new BusySource(), async on =>
+        {
+            var r = await gate.SendAsync(on);
+            if (r) polled.TrySetResult();
+            return r;
+        }, TimeSpan.FromMilliseconds(1));
+        var handler = HandlerFor(gate, follower, TimeSpan.FromSeconds(1));
+        handler.Handle(AppEvent.SessionEnding); // then the user cancels the logoff
+
+        handler.Handle(AppEvent.Unlock);
+        await polled.Task.WaitAsync(Wait);
+
+        Assert.True(gate.IsOpen);
+        Assert.Equal([false, true], hub.Sent);
+    }
+
+    [Fact]
+    public async Task Ticking_follow_teams_reopens_a_closed_gate_and_the_next_poll_applies()
+    {
+        var hub = new Hub();
+        var gate = new SignGate(hub.SetAsync);
+        var follower = new TeamsFollower(new BusySource(), gate.SendAsync, TimeSpan.FromMilliseconds(1));
+        var handler = HandlerFor(gate, follower, TimeSpan.FromSeconds(1));
+        await follower.PollOnceAsync(); // on
+        follower.Enabled = false; // user unticks
+        handler.Handle(AppEvent.SessionEnding); // gate closed, sign off
+
+        // What Program does on tick: open the gate, then enable the follower.
+        handler.Handle(AppEvent.FollowTeamsTicked);
+        follower.Enabled = true;
+        await follower.PollOnceAsync();
+
+        Assert.True(gate.IsOpen);
+        Assert.Equal([true, false, true], hub.Sent);
+    }
+
+    [Fact]
     public async Task Throwing_inner_setter_returns_false()
     {
         var gate = new SignGate(_ => throw new InvalidOperationException("boom"));

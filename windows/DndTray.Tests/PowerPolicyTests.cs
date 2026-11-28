@@ -19,6 +19,74 @@ public class PowerPolicyTests
         Assert.Equal(expected, PowerPolicy.ActionsFor(e));
     }
 
+    [Fact]
+    public void Unlock_reopens_only_if_closed_then_reapplies_and_polls()
+    {
+        Assert.Equal([PowerAction.OpenGateOrStop, PowerAction.ReapplyTeams, PowerAction.PollTeams], PowerPolicy.ActionsFor(AppEvent.Unlock));
+    }
+
+    [Fact]
+    public void Ticking_follow_teams_only_opens_the_gate()
+    {
+        Assert.Equal([PowerAction.OpenGate], PowerPolicy.ActionsFor(AppEvent.FollowTeamsTicked));
+    }
+
+    [Theory]
+    [InlineData(SessionSwitchReason.SessionUnlock, AppEvent.Unlock)]
+    [InlineData(SessionSwitchReason.ConsoleConnect, AppEvent.Unlock)]
+    public void Session_switches_that_mean_the_user_is_back(SessionSwitchReason reason, AppEvent expected)
+    {
+        Assert.Equal(expected, PowerPolicy.FromSessionSwitch(reason));
+    }
+
+    [Theory]
+    [InlineData(SessionSwitchReason.SessionLock)] // locking the PC does nothing
+    [InlineData(SessionSwitchReason.ConsoleDisconnect)]
+    [InlineData(SessionSwitchReason.RemoteConnect)]
+    [InlineData(SessionSwitchReason.RemoteDisconnect)]
+    [InlineData(SessionSwitchReason.SessionLogon)]
+    [InlineData(SessionSwitchReason.SessionLogoff)]
+    [InlineData(SessionSwitchReason.SessionRemoteControl)]
+    public void Other_session_switches_do_nothing(SessionSwitchReason reason)
+    {
+        Assert.Null(PowerPolicy.FromSessionSwitch(reason));
+    }
+
+    [Fact]
+    public async Task Unlock_with_gate_closed_opens_reapplies_and_polls()
+    {
+        var rec = new Recorder();
+        var polled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handler = new PowerHandler(
+            () => Task.FromResult(true),
+            () => { rec.Add("open"); return true; }, // it was closed
+            () => rec.Add("reapply"),
+            () => { rec.Add("poll"); polled.TrySetResult(); return Task.CompletedTask; },
+            TimeSpan.FromSeconds(1));
+
+        handler.Handle(AppEvent.Unlock);
+
+        await polled.Task.WaitAsync(Wait);
+        Assert.Equal(["open", "reapply", "poll"], rec.Calls);
+    }
+
+    [Fact]
+    public async Task Unlock_with_gate_open_does_nothing_more()
+    {
+        var rec = new Recorder();
+        var handler = new PowerHandler(
+            () => { rec.Add("off"); return Task.FromResult(true); },
+            () => { rec.Add("open"); return false; }, // already open
+            () => rec.Add("reapply"),
+            () => { rec.Add("poll"); return Task.CompletedTask; },
+            TimeSpan.FromSeconds(1));
+
+        handler.Handle(AppEvent.Unlock);
+        await Task.Delay(50); // a poll would be on the thread pool; give it a chance to show up
+
+        Assert.Equal(["open"], rec.Calls);
+    }
+
     [Theory]
     [InlineData(PowerModes.Suspend, AppEvent.Suspend)]
     [InlineData(PowerModes.Resume, AppEvent.Resume)]
@@ -46,7 +114,7 @@ public class PowerPolicyTests
         var rec = new Recorder();
         var handler = new PowerHandler(
             async () => { await Task.Delay(50); rec.Add("off"); return true; },
-            () => { },
+            () => true,
             () => rec.Add("reapply"),
             () => { rec.Add("poll"); return Task.CompletedTask; },
             TimeSpan.FromSeconds(1));
@@ -61,7 +129,7 @@ public class PowerPolicyTests
     {
         var handler = new PowerHandler(
             () => new TaskCompletionSource<bool>().Task, // never completes
-            () => { },
+            () => true,
             () => { },
             () => Task.CompletedTask,
             TimeSpan.FromMilliseconds(200));
@@ -90,7 +158,7 @@ public class PowerPolicyTests
                     done = true;
                     return true;
                 },
-                () => { },
+                () => true,
                 () => { },
                 () => Task.CompletedTask,
                 TimeSpan.FromSeconds(1));
@@ -111,7 +179,7 @@ public class PowerPolicyTests
     {
         var handler = new PowerHandler(
             () => throw new InvalidOperationException("boom"),
-            () => { },
+            () => true,
             () => { },
             () => Task.CompletedTask,
             TimeSpan.FromSeconds(1));
@@ -125,7 +193,7 @@ public class PowerPolicyTests
     {
         var handler = new PowerHandler(
             () => Task.FromException<bool>(new IOException("port gone")),
-            () => { },
+            () => true,
             () => { },
             () => Task.CompletedTask,
             TimeSpan.FromSeconds(1));
@@ -141,7 +209,7 @@ public class PowerPolicyTests
         var releasePoll = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var handler = new PowerHandler(
             () => { rec.Add("off"); return Task.FromResult(true); },
-            () => rec.Add("open"),
+            () => { rec.Add("open"); return true; },
             () => rec.Add("reapply"),
             async () => { rec.Add("poll"); pollStarted.TrySetResult(); await releasePoll.Task; },
             TimeSpan.FromSeconds(1));
@@ -160,7 +228,7 @@ public class PowerPolicyTests
         var polled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var handler = new PowerHandler(
             () => Task.FromResult(true),
-            () => { },
+            () => true,
             () => rec.Add("reapply"),
             () => { rec.Add("poll"); polled.TrySetResult(); return Task.CompletedTask; },
             TimeSpan.FromSeconds(1));
@@ -176,7 +244,7 @@ public class PowerPolicyTests
     {
         var handler = new PowerHandler(
             () => Task.FromResult(true),
-            () => { },
+            () => true,
             () => throw new InvalidOperationException("boom"),
             () => throw new InvalidOperationException("boom"),
             TimeSpan.FromSeconds(1));

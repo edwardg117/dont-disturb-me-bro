@@ -10,14 +10,16 @@ public sealed class SignGate
 {
     private readonly Func<bool, Task<bool>> _inner;
     private readonly SemaphoreSlim _lock = new(1, 1); // orders follower sends against the sign-off
-    private volatile bool _closed;
+    private int _closed; // 1 = closed; read with Volatile, changed with Interlocked
 
     public SignGate(Func<bool, Task<bool>> inner)
     {
         _inner = inner;
     }
 
-    public bool IsOpen => !_closed;
+    public bool IsOpen => !IsClosed;
+
+    private bool IsClosed => Volatile.Read(ref _closed) == 1;
 
     /// <summary>
     /// The follower's setter. Returns false without sending while closed (the follower then retries on a later
@@ -25,7 +27,7 @@ public sealed class SignGate
     /// </summary>
     public async Task<bool> SendAsync(bool on)
     {
-        if (_closed)
+        if (IsClosed)
         {
             return false;
         }
@@ -34,7 +36,7 @@ public sealed class SignGate
         try
         {
             // Checked again under the lock: a sign-off may have closed the gate while this send was waiting.
-            return !_closed && await _inner(on).ConfigureAwait(false);
+            return !IsClosed && await _inner(on).ConfigureAwait(false);
         }
         catch (Exception)
         {
@@ -52,7 +54,11 @@ public sealed class SignGate
     /// </summary>
     public async Task<bool> CloseAndSignOffAsync()
     {
-        _closed = true;
+        if (SetClosed(true))
+        {
+            RaiseOpenChanged(false);
+        }
+
         await _lock.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -68,6 +74,37 @@ public sealed class SignGate
         }
     }
 
-    /// <summary>Lets follower sends through again (on resume).</summary>
-    public void Open() => _closed = false;
+    /// <summary>Lets follower sends through again. Returns true if the gate was closed; opening an open gate is a no-op.</summary>
+    public bool Open()
+    {
+        if (!SetClosed(false))
+        {
+            return false;
+        }
+
+        RaiseOpenChanged(true);
+        return true;
+    }
+
+    /// <summary>Raised (on the caller's thread) with the new state each time the gate actually opens or closes.</summary>
+    public event Action<bool>? OpenChanged;
+
+    /// <summary>Sets the flag atomically; true if it changed.</summary>
+    private bool SetClosed(bool closed)
+    {
+        var value = closed ? 1 : 0;
+        return Interlocked.Exchange(ref _closed, value) != value;
+    }
+
+    private void RaiseOpenChanged(bool open)
+    {
+        try
+        {
+            OpenChanged?.Invoke(open);
+        }
+        catch (Exception)
+        {
+            // A status-line subscriber must never break the gate.
+        }
+    }
 }

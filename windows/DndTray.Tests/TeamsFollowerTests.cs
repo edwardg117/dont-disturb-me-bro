@@ -208,6 +208,41 @@ public class TeamsFollowerTests
         Assert.Equal(1, src.MaxConcurrent);
     }
 
+    [Theory]
+    [InlineData(PresenceOutcome.Ok, "Busy", false, "Teams: Busy")]
+    [InlineData(PresenceOutcome.Ok, "Busy", true, "Teams: Busy (paused)")]
+    [InlineData(PresenceOutcome.Ok, "DoNotDisturb", true, "Teams: Do Not Disturb (paused)")]
+    [InlineData(PresenceOutcome.NotSignedIn, null, true, "Teams: not signed in")]
+    [InlineData(PresenceOutcome.NotConfigured, null, true, "Teams: not set up")]
+    [InlineData(PresenceOutcome.Error, null, true, "Teams: unavailable")]
+    [InlineData(PresenceOutcome.Ok, "", true, "Teams: unavailable")]
+    public void Status_shows_paused_only_after_an_availability(PresenceOutcome outcome, string? availability, bool paused, string expected)
+    {
+        Assert.Equal(expected, TeamsFollower.StatusFor(new PresenceResult(outcome, availability), paused));
+    }
+
+    [Fact]
+    public async Task Status_is_marked_paused_while_paused_and_refresh_updates_it()
+    {
+        var paused = true;
+        var (f, status) = Make(new ScriptedSource(Ok("Busy")), new SignRecorder());
+        f.IsPaused = () => paused;
+
+        await f.PollOnceAsync();
+        paused = false;
+        f.RefreshStatus(); // e.g. the gate reopened: no need to wait for the next poll
+
+        Assert.Equal(["Teams: Busy (paused)", "Teams: Busy"], status);
+    }
+
+    [Fact]
+    public void Refresh_before_any_poll_raises_nothing()
+    {
+        var (f, status) = Make(new ScriptedSource(Ok("Busy")), new SignRecorder());
+        f.RefreshStatus();
+        Assert.Empty(status);
+    }
+
     [Fact]
     public async Task Unticking_follow_teams_during_a_poll_sends_nothing()
     {

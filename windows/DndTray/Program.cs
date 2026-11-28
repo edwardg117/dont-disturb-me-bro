@@ -34,7 +34,12 @@ static class Program
         // The follower goes through the gate so nothing it sends can land after the sleep/logoff/exit SET 0.
         // Manual toggles in TrayApp use the hub directly and are not gated.
         var gate = new SignGate(hub.SetAsync);
-        var follower = new TeamsFollower(presence, gate.SendAsync, TeamsPollInterval) { Enabled = settings.FollowTeams };
+        var follower = new TeamsFollower(presence, gate.SendAsync, TeamsPollInterval)
+        {
+            Enabled = settings.FollowTeams,
+            IsPaused = () => !gate.IsOpen, // status line shows "(paused)" while closed
+        };
+        gate.OpenChanged += _ => follower.RefreshStatus(); // add or drop "(paused)" now, not at the next poll
         var power = new PowerHandler(gate.CloseAndSignOffAsync, gate.Open, follower.ForceReapply, follower.PollOnceAsync, SignOffWait);
 
         // At start-up once the hub connects, and after every reconnect: re-apply Teams now, not at the next poll.
@@ -46,7 +51,10 @@ static class Program
             }
         };
 
-        // Static events: kept in locals so they can be removed on the way out. Locking the PC is not subscribed.
+        // Static events, raised on the ".NET System Events" thread: kept in locals so they can be removed on exit.
+        // Per the runtime's SystemEvents source, PowerModes.Resume comes only from PBT_APMRESUMESUSPEND,
+        // PBT_APMRESUMESTANDBY and PBT_APMRESUMECRITICAL; PBT_APMRESUMEAUTOMATIC (an unattended wake) raises nothing,
+        // and Modern Standby may not deliver it either, which is why Unlock below is the safety net.
         PowerModeChangedEventHandler onPowerMode = (_, e) =>
         {
             if (PowerPolicy.FromPowerMode(e.Mode) is { } ev)
@@ -54,9 +62,20 @@ static class Program
                 power.Handle(ev);
             }
         };
-        // If the user then cancels the logoff, the gate stays closed and the sign stays off until the next resume
-        // or app restart. Accepted: a cancelled logoff is rare, and the sign can still be toggled by hand.
+
+        // If the user then cancels the logoff, the gate stays closed (status "(paused)", sign off) until the next
+        // unlock, resume, Follow Teams tick or app restart. Accepted: reopening here would let a late poll relight it.
         SessionEndingEventHandler onSessionEnding = (_, _) => power.Handle(AppEvent.SessionEnding);
+
+        // Unlock reopens a gate left closed by a missed Resume or a cancelled logoff. Lock maps to nothing, and
+        // with the gate already open unlock does nothing either, so a manual override survives lock and unlock.
+        SessionSwitchEventHandler onSessionSwitch = (_, e) =>
+        {
+            if (PowerPolicy.FromSessionSwitch(e.Reason) is { } ev)
+            {
+                power.Handle(ev);
+            }
+        };
 
         using var stop = new CancellationTokenSource();
         Task run;
@@ -69,6 +88,11 @@ static class Program
             // Both raised on the UI thread, so two quick clicks save one after the other.
             tray.FollowTeamsChanged += on =>
             {
+                if (on)
+                {
+                    power.Handle(AppEvent.FollowTeamsTicked); // reopen a closed gate before the follower re-applies
+                }
+
                 follower.Enabled = on;
                 settings.FollowTeams = on;
                 Save(settings, settingsPath);
@@ -85,6 +109,7 @@ static class Program
 
             SystemEvents.PowerModeChanged += onPowerMode;
             SystemEvents.SessionEnding += onSessionEnding;
+            SystemEvents.SessionSwitch += onSessionSwitch;
             try
             {
                 run = hub.RunAsync(stop.Token);
@@ -95,6 +120,7 @@ static class Program
             {
                 SystemEvents.PowerModeChanged -= onPowerMode;
                 SystemEvents.SessionEnding -= onSessionEnding;
+                SystemEvents.SessionSwitch -= onSessionSwitch;
             }
         }
 

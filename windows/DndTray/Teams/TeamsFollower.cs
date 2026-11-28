@@ -17,6 +17,7 @@ public sealed class TeamsFollower
     private readonly object _gate = new(); // guards _edge and _enabled
     private readonly EdgeTrigger _edge = new();
     private bool _enabled = true;
+    private PresenceResult? _lastResult; // for RefreshStatus
 
     public TeamsFollower(IPresenceSource src, Func<bool, Task<bool>> setSign, TimeSpan interval)
     {
@@ -27,6 +28,21 @@ public sealed class TeamsFollower
 
     /// <summary>Raised with the whole status line, e.g. <c>Teams: Busy</c>.</summary>
     public event Action<string>? StatusText;
+
+    /// <summary>True while the sign is not being commanded (the sign gate is closed); shown in the status line.</summary>
+    public Func<bool> IsPaused { get; set; } = () => false;
+
+    private bool Paused()
+    {
+        try
+        {
+            return IsPaused();
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 
     /// <summary>When false, presence is still read but the sign is never commanded. Turning it on re-applies.</summary>
     public bool Enabled
@@ -101,7 +117,12 @@ public sealed class TeamsFollower
                 result = new PresenceResult(PresenceOutcome.Error, null);
             }
 
-            RaiseStatus(StatusFor(result));
+            lock (_gate)
+            {
+                _lastResult = result;
+            }
+
+            RaiseStatus(StatusFor(result, Paused()));
             if (result.Outcome != PresenceOutcome.Ok)
             {
                 return; // leave the sign as it is
@@ -150,9 +171,29 @@ public sealed class TeamsFollower
         }
     }
 
-    internal static string StatusFor(PresenceResult result) => result.Outcome switch
+    /// <summary>
+    /// Re-raises <see cref="StatusText"/> for the last read with the current <see cref="IsPaused"/>, e.g. right after
+    /// the gate reopens. Does nothing before the first read.
+    /// </summary>
+    public void RefreshStatus()
     {
-        PresenceOutcome.Ok when !string.IsNullOrWhiteSpace(result.Availability) => "Teams: " + Spaced(result.Availability),
+        PresenceResult? last;
+        lock (_gate)
+        {
+            last = _lastResult;
+        }
+
+        if (last is not null)
+        {
+            RaiseStatus(StatusFor(last, Paused()));
+        }
+    }
+
+    /// <summary>The status line; an availability gets <c> (paused)</c> while the sign is not being commanded.</summary>
+    internal static string StatusFor(PresenceResult result, bool paused) => result.Outcome switch
+    {
+        PresenceOutcome.Ok when !string.IsNullOrWhiteSpace(result.Availability) =>
+            "Teams: " + Spaced(result.Availability) + (paused ? " (paused)" : ""),
         PresenceOutcome.NotSignedIn => "Teams: not signed in",
         PresenceOutcome.NotConfigured => "Teams: not set up",
         _ => "Teams: unavailable",
