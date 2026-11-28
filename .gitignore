@@ -2,3 +2,9 @@
 BoilKettle/
 # Reference only: previous owner's kettle button project (firmware + CAD)
 Georgia - Kettle/
+
+# Build output and local secrets
+secrets.h
+build/
+__pycache__/
+.venv/
