@@ -16,29 +16,77 @@ arduino-cli core install esp32:esp32
 python -m pip install -r tools/bench/requirements.txt
 ```
 
+## Pins
+
+| Board | Pad | GPIO | Use | Set in |
+|---|---|---|---|---|
+| Hub (C6) | D0 | 0 | button to GND, internal pull-up, pressed = LOW | `firmware/hub-c6/config.h` |
+| Sign (C5) | D0 | 1 | LED driver, HIGH = on | `firmware/sign-c5/config.h` |
+| Sign (C5) | built-in LED | 27 | mirrors the sign (`STATUS_LED_ACTIVE_LOW`) | `firmware/sign-c5/config.h` |
+
+LED circuit: D0 → ~470 Ω → 2N3904 base; emitter → GND; 5V → 150 Ω → LED →
+collector, one resistor per LED. As of 2026-11-28 this circuit is not yet
+wired and the built-in LED's polarity is not yet confirmed by eye; both are
+owed items in `docs/bench-checklist.md`.
+
+## Secrets (MACs and keys)
+
+Each board needs a git-ignored `secrets.h` next to its sketch. Copy the
+example and fill it in:
+
+```powershell
+copy firmware\hub-c6\secrets.example.h firmware\hub-c6\secrets.h
+copy firmware\sign-c5\secrets.example.h firmware\sign-c5\secrets.h
+```
+
+- `PEER_MAC` is the *other* board's Wi-Fi STA MAC: the hub's file gets the
+  sign's MAC, the sign's file gets the hub's. The easiest way to read a
+  board's MAC is to flash the pin probe to it: it prints
+  `# mac=AA:BB:CC:DD:EE:FF` every 5 s (`capture.py <port> 10`). The hub and
+  sign firmware print the same `# mac=` line once at boot.
+- `DND_PMK` and `DND_LMK` are 16-byte ESP-NOW keys and must be identical in
+  both files. Generate each one with:
+
+  ```powershell
+  python -c "import secrets; print(', '.join('0x%02X' % b for b in secrets.token_bytes(16)))"
+  ```
+
+New keys take effect only when both boards are reflashed; until then they
+ignore each other.
+
 ## Build and flash
 
 ```powershell
 # compile only
 powershell -ExecutionPolicy Bypass -File tools/bench/build.ps1 -Sketch hub-c6 -Board c6
-# compile and upload (find the port with: arduino-cli board list)
-powershell -ExecutionPolicy Bypass -File tools/bench/build.ps1 -Sketch sign-c5 -Board c5 -Port COM7 -Upload
+# compile and upload the hub, then the sign (find ports with: arduino-cli board list)
+powershell -ExecutionPolicy Bypass -File tools/bench/build.ps1 -Sketch hub-c6 -Board c6 -Port COM3 -Upload
+powershell -ExecutionPolicy Bypass -File tools/bench/build.ps1 -Sketch sign-c5 -Board c5 -Port COM4 -Upload
 ```
 
 `-Sketch` is `hub-c6`, `sign-c5` or `probe/pin-probe`; `-Board` is `c6` or
-`c5`. The script picks the FQBN with USB CDC on boot enabled and writes
-output to `build/`.
+`c5`. The script picks the FQBN with USB CDC on boot enabled, adds the
+shared library `firmware/shared/DndShared`, and writes output to `build/`.
+Close the tray app before uploading to the hub: it holds the port open.
 
 ## Bench tools
 
-- `firmware/probe/pin-probe` prints the board's MAC (`# mac=...`) and which
-  pad changes when you press the button. Use it to fill in `BUTTON_PIN` in
-  `firmware/hub-c6/config.h`.
-- `python tools/bench/capture.py COM5 10` prints serial output for 10
+- `firmware/probe/pin-probe` prints the board's MAC every 5 s and which pad
+  changes when you press the button (used to find `BUTTON_PIN`).
+- `python tools/bench/capture.py COM3 10` prints serial output for 10
   seconds without resetting the board.
 - `python tools/bench/hub_serial_test.py COM3` checks the hub's serial
   protocol with the sign powered (`--no-sign` if it is off: expects
   `link=0`). Add `--button` to finish by pressing the hub button when asked.
+- `docs/bench-checklist.md` lists the hardware checks, done and owed.
+
+## Timing
+
+The hub sends the wanted state on every change and again every 2 s. It
+reports `link=0` when the sign has not answered for 6 s. The sign turns off
+after 5 minutes without hearing the hub. All three are in
+`firmware/shared/DndShared/dnd_protocol.h`. Both boards start off at power-up;
+nothing is saved to flash.
 
 ## Connecting from a PC
 
