@@ -42,15 +42,16 @@ from the company network.
 
 | Part | Role |
 |---|---|
-| Seeed Studio XIAO ESP32-C3 | **Desk hub.** Already has a push button wired to it. Sits on his desk, plugged into his PC by a short USB-A to USB-C cable. |
+| Seeed Studio XIAO ESP32-C6 | **Desk hub.** Already has a push button wired to it. Sits on his desk, plugged into his PC by a short USB-A to USB-C cable. |
 | Seeed Studio XIAO ESP32-C5 | **Sign.** Sits outside the office, powered from USB-C. Drives three red LEDs through one 2N3904 NPN transistor. |
 | 3 red LEDs, 2N3904 | Light the lettering. |
 | Housing and sign face | 3D printed by the author. Out of scope here. |
 
 The previous owner's button firmware (`Georgia - Kettle/transmitter/`) reads
-the button on `BUTTON_PIN = 0` with the internal pull-up, pressed = LOW. Raw
-GPIO 0 does not obviously match a broken-out pad on the XIAO ESP32-C3, so
-confirm the pin on the real board before relying on it. The C3 may still
+the button on `BUTTON_PIN = 0` with the internal pull-up, pressed = LOW. On the
+XIAO ESP32-C6 GPIO 0 is pad D0; confirm with a probe on the real board. The
+board was first described as an ESP32-C3, but `esptool` identified it as an
+ESP32-C6 on 2026-11-28, so the hub is a C6 throughout. The C6 may still
 carry old firmware; it will be overwritten.
 
 `Georgia - Kettle/` is the previous owner's original Bluetooth kettle project
@@ -65,15 +66,15 @@ reused from it.
 
 ## Approaches considered
 
-**A. Desk hub on USB (chosen).** The tray app talks to the C3 over the USB
-cable that powers it. The C3 relays to the C5 sign with ESP-NOW (direct
-board-to-board radio). The phone talks Bluetooth LE to the C3. Nothing
+**A. Desk hub on USB (chosen).** The tray app talks to the C6 over the USB
+cable that powers it. The C6 relays to the C5 sign with ESP-NOW (direct
+board-to-board radio). The phone talks Bluetooth LE to the C6. Nothing
 depends on the PC having Bluetooth or on the company network, and the most
 valuable feature (Teams) runs over a cable. Cost: button and phone only work
-while the C3 has power from the PC.
+while the C6 has power from the PC.
 
 **B. Everything over Bluetooth to the sign.** The C5 accepts Bluetooth
-connections from the C3, PC and phone. Independent pieces, but it needs
+connections from the C6, PC and phone. Independent pieces, but it needs
 Bluetooth on his desktop PC, the PC-to-sign link crosses the office wall, and
 Windows Bluetooth from a background app is the least reliable link.
 
@@ -89,26 +90,26 @@ The author picked A.
 ```
  Phone app ──Bluetooth LE──┐
                            ▼
- Tray app ──USB serial──► C3 desk hub ──ESP-NOW──► C5 sign ──► 2N3904 ──► 3 LEDs
+ Tray app ──USB serial──► C6 desk hub ──ESP-NOW──► C5 sign ──► 2N3904 ──► 3 LEDs
  (reads Teams presence)    ▲
                 Button ────┘
 ```
 
 ### Where the state lives (author's assistant's call)
 
-Every control goes through the C3, so **the C3 owns the wanted state** (on or
-off). The C5 is a simple output: it does what the C3 last told it and reports
+Every control goes through the C6, so **the C6 owns the wanted state** (on or
+off). The C5 is a simple output: it does what the C6 last told it and reports
 back. This replaces an earlier idea that the sign would hold the state.
 
-- The C3 starts with the sign **off** at power-up. Nothing is saved to flash.
+- The C6 starts with the sign **off** at power-up. Nothing is saved to flash.
 - The C5 starts **off** at power-up.
-- The C3 sends the wanted state to the C5 on every change and repeats it as a
+- The C6 sends the wanted state to the C5 on every change and repeats it as a
   heartbeat (about every 2 seconds). The C5 answers each message with its
   actual state. So a sign that was unplugged catches up within seconds.
-- If the C5 hears nothing from the C3 for a while (suggest 5 minutes) it
+- If the C5 hears nothing from the C6 for a while (suggest 5 minutes) it
   turns off, so the sign does not stay red overnight after the PC is shut
   down.
-- The C3 tracks **link health**: healthy if the C5 answered recently
+- The C6 tracks **link health**: healthy if the C5 answered recently
   (suggest within 6 seconds), otherwise "sign unreachable".
 
 ### Behaviour agreed with the author
@@ -130,7 +131,7 @@ back. This replaces an earlier idea that the sign would hold the state.
   when off, and shows a warning when the hub or sign is unreachable. The
   phone app shows the same three conditions.
 - **Tray app:** starts with Windows, has a "Follow Teams" tick box (default
-  on), a toggle item, and reconnects by itself when the C3 is replugged.
+  on), a toggle item, and reconnects by itself when the C6 is replugged.
 - **PC sleep and shutdown (assistant's call).** Many PCs keep USB ports
   powered when asleep or off, so the hub may keep running. The tray app
   therefore sends "off" when Windows suspends or shuts down, and re-applies
@@ -149,25 +150,25 @@ back. This replaces an earlier idea that the sign would hold the state.
 Three small interfaces. Exact encoding is the builder's choice within these
 constraints.
 
-**ESP-NOW, C3 ↔ C5.** Fixed 2.4 GHz channel (the C3 is 2.4 GHz only), peers
+**ESP-NOW, C6 ↔ C5.** Fixed 2.4 GHz channel (the C6 is 2.4 GHz only), peers
 registered by MAC address, ESP-NOW encryption enabled. Two messages:
-`SET {on, seq}` from C3 and `STATE {on, seq}` reply from C5. One shared
+`SET {on, seq}` from C6 and `STATE {on, seq}` reply from C5. One shared
 header file defines both, used by both firmwares.
 
-**USB serial, tray app ↔ C3.** Line-based text over the C3's built-in USB
+**USB serial, tray app ↔ C6.** Line-based text over the C6's built-in USB
 serial port. Needs: an identify handshake with a protocol version (so the app
 can find the right COM port and reject anything else), set on/off, query, and
-unsolicited state lines from the C3 whenever the wanted state or link health
+unsolicited state lines from the C6 whenever the wanted state or link health
 changes (so a button press updates the tray icon at once). State lines carry:
 wanted on/off, link healthy or not, and what caused the last change
 (button, PC, phone).
 
-**Bluetooth LE, phone ↔ C3.** One custom GATT service with:
+**Bluetooth LE, phone ↔ C6.** One custom GATT service with:
 a state characteristic (read, write, notify: on/off) and a status
 characteristic (read, notify: link health). Both require an encrypted, bonded
 connection using a static 6-digit passkey.
 
-### 2. C3 desk-hub firmware
+### 2. C6 desk-hub firmware
 
 - Reads the button, owns the wanted state, runs the ESP-NOW heartbeat, the
   USB serial protocol and the BLE service, all at once.
@@ -186,7 +187,7 @@ connection using a static 6-digit passkey.
 
 - C# on .NET 10 (already installed on the author's machine), a tray-only
   Windows app with no main window. Single self-contained exe, unsigned.
-- **Device link:** finds the C3 among COM ports by USB ID plus the identify
+- **Device link:** finds the C6 among COM ports by USB ID plus the identify
   handshake, keeps the port open, reconnects on unplug/replug.
 - **Teams presence:** Microsoft Graph `GET /me/presence` with the delegated
   `Presence.Read` permission, signed in with MSAL (interactive once, silent
@@ -209,7 +210,7 @@ connection using a static 6-digit passkey.
   (connected / hub not found / sign unreachable).
 - First run: scan for the hub, pair with the 6-digit code. Afterwards it
   reconnects automatically when opened.
-- Only works within Bluetooth range of the C3 on his desk.
+- Only works within Bluetooth range of the C6 on his desk.
 
 ## Build order
 
@@ -217,7 +218,7 @@ connection using a static 6-digit passkey.
    USB serial. Result: the button toggles the sign. This alone is a giftable
    product.
 2. **Tray app** with manual control, then Teams presence.
-3. **Phone control:** the Bluetooth LE service on the C3, then the Android
+3. **Phone control:** the Bluetooth LE service on the C6, then the Android
    app. Kept last and separate so it cannot put steps 1 and 2 at risk, and so
    it can be dropped or deferred if his phone turns out to be an iPhone.
 
@@ -233,7 +234,7 @@ builds the exe when a release is tagged; an iPhone build.
 ```
 firmware/
   shared/        protocol header used by both boards
-  hub-c3/        desk hub
+  hub-c6/        desk hub
   sign-c5/       sign
 windows/         tray app + tests
 mobile/          Flutter app
@@ -254,7 +255,7 @@ git-ignored header with a committed example file, the same pattern
   sign and it catches up; unplug the hub and the sign times out to off; tray
   icon tracks button presses; replugging the hub reconnects the tray app;
   manual off during a Teams call sticks until the call ends; phone pairs only
-  with the right code; ESP-NOW and BLE work at the same time on the C3; range
+  with the right code; ESP-NOW and BLE work at the same time on the C6; range
   through a wall.
 
 ## Left to the builder
@@ -265,14 +266,14 @@ git-ignored header with a committed example file, the same pattern
   ESP-NOW, and read current documentation rather than relying on memory.
   ESP-IDF is the fallback. Neither is installed on the author's machine yet,
   nor is Flutter.
-- GPIO choice on the C5 for the LED driver; finding the button pin on the C3
+- GPIO choice on the C5 for the LED driver; finding the button pin on the C6
   (ask the author, or probe); pull-up and active level.
 - Resistor values, once the author confirms the LEDs' forward voltage and
   whether they are fed from 5 V or 3.3 V.
-- Opening the C3's USB serial port from Windows can reset the board through
+- Opening the C6's USB serial port from Windows can reset the board through
   the DTR/RTS lines. Make sure connecting the tray app does not reboot the
   hub.
-- ESP-NOW and BLE share one radio on the C3. Confirm coexistence early.
+- ESP-NOW and BLE share one radio on the C6. Confirm coexistence early.
 - Exact timings, message encoding, BLE UUIDs, icon artwork, app wording.
 - How to register the app with Windows start-up, and the settings location.
 
