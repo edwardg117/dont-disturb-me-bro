@@ -33,7 +33,8 @@ public sealed class PresenceClient : IPresenceSource
     private readonly IPublicClientApplication? _app;
     private readonly bool _configured;
     private readonly Lazy<Task> _cacheReady;
-    private int _signingIn;
+    private readonly object _signInGate = new(); // guards _signIn
+    private CancellationTokenSource? _signIn; // the pending interactive sign-in, if any
 
     public PresenceClient(string clientId, string tenantId)
     {
@@ -57,22 +58,50 @@ public sealed class PresenceClient : IPresenceSource
         }
     }
 
-    /// <summary>Opens the system browser to sign in. Returns false on cancel, failure, not set up, or a sign-in already open.</summary>
-    public async Task<bool> SignInInteractiveAsync()
+    /// <summary>
+    /// Opens the system browser to sign in. A new call cancels any sign-in still pending (e.g. a browser tab the
+    /// user abandoned) and starts afresh. Returns false on cancel, failure, timeout, being superseded, or not set up.
+    /// </summary>
+    public Task<bool> SignInInteractiveAsync()
     {
-        if (_app is null || Interlocked.Exchange(ref _signingIn, 1) == 1)
+        var app = _app;
+        if (app is null)
         {
-            return false;
+            return Task.FromResult(false);
+        }
+
+        return RunSignInAsync(async ct =>
+        {
+            await _cacheReady.Value.ConfigureAwait(false);
+            await app.AcquireTokenInteractive(Scopes)
+                .WithUseEmbeddedWebView(false)
+                .ExecuteAsync(ct)
+                .ConfigureAwait(false);
+        });
+    }
+
+    /// <summary>Runs <paramref name="attempt"/> as the only live sign-in: cancels the previous one first. Never throws.</summary>
+    internal async Task<bool> RunSignInAsync(Func<CancellationToken, Task> attempt)
+    {
+        var mine = new CancellationTokenSource(SignInTimeout);
+        lock (_signInGate)
+        {
+            // Cancel and Dispose both happen under the gate, so the previous source is never cancelled after disposal.
+            try
+            {
+                _signIn?.Cancel();
+            }
+            catch (AggregateException)
+            {
+                // A cancellation callback threw; the old attempt is abandoned either way.
+            }
+
+            _signIn = mine;
         }
 
         try
         {
-            await _cacheReady.Value.ConfigureAwait(false);
-            using var timeout = new CancellationTokenSource(SignInTimeout);
-            await _app.AcquireTokenInteractive(Scopes)
-                .WithUseEmbeddedWebView(false)
-                .ExecuteAsync(timeout.Token)
-                .ConfigureAwait(false);
+            await attempt(mine.Token).ConfigureAwait(false);
             return true;
         }
         catch (Exception)
@@ -81,7 +110,15 @@ public sealed class PresenceClient : IPresenceSource
         }
         finally
         {
-            Volatile.Write(ref _signingIn, 0);
+            lock (_signInGate)
+            {
+                if (ReferenceEquals(_signIn, mine))
+                {
+                    _signIn = null;
+                }
+
+                mine.Dispose();
+            }
         }
     }
 

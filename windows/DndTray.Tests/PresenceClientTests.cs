@@ -90,6 +90,37 @@ public class PresenceClientTests
     }
 
     [Fact]
+    public async Task New_sign_in_cancels_an_abandoned_one_and_starts_fresh()
+    {
+        var client = new PresenceClient("", "");
+        var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // The first attempt stands for a browser sign-in the user walked away from: it waits until cancelled.
+        var first = client.RunSignInAsync(async ct =>
+        {
+            firstStarted.TrySetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+        });
+        await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var secondRan = false;
+        var second = await client.RunSignInAsync(_ => { secondRan = true; return Task.CompletedTask; })
+            .WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(secondRan);
+        Assert.True(second);
+        Assert.False(await first.WaitAsync(TimeSpan.FromSeconds(5))); // cancelled, reported as not signed in
+    }
+
+    [Fact]
+    public async Task Sign_in_failure_returns_false()
+    {
+        var client = new PresenceClient("", "");
+        Assert.False(await client.RunSignInAsync(_ => throw new InvalidOperationException("boom")));
+        Assert.True(await client.RunSignInAsync(_ => Task.CompletedTask)); // and the next one still runs
+    }
+
+    [Fact]
     public void Settings_are_read_from_file()
     {
         var path = TempFile("""{ "ClientId": "c-id", "TenantId": "t-id", "Other": 1 }""");

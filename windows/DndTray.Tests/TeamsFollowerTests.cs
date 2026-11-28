@@ -209,6 +209,35 @@ public class TeamsFollowerTests
     }
 
     [Fact]
+    public async Task Unticking_follow_teams_during_a_poll_sends_nothing()
+    {
+        var src = new GatedSource();
+        var sign = new SignRecorder();
+        var f = new TeamsFollower(src, sign.SetAsync, TimeSpan.FromMilliseconds(1));
+
+        var poll = f.PollOnceAsync();
+        await src.Entered.Task.WaitAsync(Wait);
+        f.Enabled = false; // user unticks while Graph is being read
+        src.Release.SetResult();
+        await poll.WaitAsync(Wait);
+
+        Assert.Empty(sign.Calls);
+    }
+
+    [Fact]
+    public async Task Unticking_during_status_update_sends_nothing()
+    {
+        // StatusText is raised after the read and before the sign is commanded: the last moment to untick.
+        var sign = new SignRecorder();
+        var f = new TeamsFollower(new ScriptedSource(Ok("Busy")), sign.SetAsync, TimeSpan.FromMilliseconds(1));
+        f.StatusText += _ => f.Enabled = false;
+
+        await f.PollOnceAsync();
+
+        Assert.Empty(sign.Calls);
+    }
+
+    [Fact]
     public async Task RunAsync_keeps_polling_after_errors_and_stops_on_cancel()
     {
         using var cts = new CancellationTokenSource();

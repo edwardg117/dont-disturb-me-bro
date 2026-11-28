@@ -123,7 +123,8 @@ public sealed class TeamsFollower
                 }
             }
 
-            if (send is null)
+            // Last look before commanding the sign: Follow Teams may have been unticked while this poll ran.
+            if (send is null || !Enabled)
             {
                 return;
             }
