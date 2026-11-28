@@ -11,6 +11,6 @@
 #define STATUS_LED_PIN LED_BUILTIN
 
 // true: the built-in LED lights when its pin is LOW. Polarity not yet
-// confirmed by eye; the test pattern is 200 ms on / 1800 ms off so the short
-// flash shows which level is "on".
+// confirmed by eye; check it once the hub link drives the sign (the LED
+// should be lit while the sign is on).
 #define STATUS_LED_ACTIVE_LOW true

@@ -20,7 +20,7 @@ inline bool dndRadioBegin(const uint8_t pmk[16]) {
   return ESP_NOW.begin(pmk);
 }
 
-// Boot line both boards print, e.g. "# mac=10:51:DB:1A:C4:68 channel=1 band=2g".
+// Boot line both boards print, e.g. "# mac=AA:BB:CC:DD:EE:FF channel=1 band=2g".
 // The mac is the STA MAC the other board must have as PEER_MAC.
 inline void dndLogRadio() {
   Serial.printf("# mac=%s channel=%u band=%s\n", WiFi.macAddress().c_str(), WiFi.channel(),

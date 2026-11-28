@@ -8,6 +8,7 @@
 static DndPeer hub(PEER_MAC, DND_LMK);
 static QueueHandle_t rxQueue;
 static uint32_t lastSetMs = 0;
+static bool timedOut = false;  // silence timeout already handled
 
 void setSign(bool on) {
   digitalWrite(LED_PIN, on ? HIGH : LOW);
@@ -28,10 +29,10 @@ void setup() {
   Serial.println("# sign-c5 boot");
 
   rxQueue = xQueueCreate(8, sizeof(DndMsg));
+  hub.setHandler(onSet, DND_SET);
   if (!dndRadioBegin(DND_PMK) || !hub.begin()) {
     Serial.println("# error radio");
   }
-  hub.setHandler(onSet, DND_SET);
   dndLogRadio();
 }
 
@@ -40,12 +41,17 @@ void loop() {
   if (xQueueReceive(rxQueue, &msg, pdMS_TO_TICKS(10)) == pdTRUE) {
     setSign(msg.on);
     lastSetMs = millis();
-    DndMsg reply = {DND_MAGIC, DND_STATE, (uint8_t)digitalRead(LED_PIN), msg.seq};
-    hub.sendMsg(reply);
+    timedOut = false;
     Serial.printf("# set on=%u seq=%lu\n", msg.on, (unsigned long)msg.seq);
+    DndMsg reply = {DND_MAGIC, DND_STATE, (uint8_t)digitalRead(LED_PIN), msg.seq};
+    if (!hub.sendMsg(reply)) {
+      Serial.printf("# state on=%u seq=%lu failed\n", reply.on, (unsigned long)reply.seq);
+    }
   }
 
-  if (millis() - lastSetMs > SIGN_SILENCE_MS) {
+  if (!timedOut && millis() - lastSetMs > SIGN_SILENCE_MS) {
+    timedOut = true;
     setSign(false);
+    Serial.println("# timeout");
   }
 }

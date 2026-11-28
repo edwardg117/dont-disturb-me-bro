@@ -20,10 +20,10 @@ void setup() {
   Serial.println("# hub-c6 boot");
 
   rxQueue = xQueueCreate(8, sizeof(DndMsg));
+  sign.setHandler(onState, DND_STATE);
   if (!dndRadioBegin(DND_PMK) || !sign.begin()) {
     Serial.println("# error radio");
   }
-  sign.setHandler(onState, DND_STATE);
   dndLogRadio();
 }
 
