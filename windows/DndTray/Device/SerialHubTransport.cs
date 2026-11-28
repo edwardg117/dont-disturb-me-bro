@@ -25,6 +25,7 @@ public sealed class SerialHubTransport : IHubTransport
             // Leave DTR/RTS low so opening the port does not reset the hub.
             DtrEnable = false,
             RtsEnable = false,
+            Handshake = Handshake.None,
             NewLine = "\n",
             WriteTimeout = (int)WriteTimeout.TotalMilliseconds,
         };
