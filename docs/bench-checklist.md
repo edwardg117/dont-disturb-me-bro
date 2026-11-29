@@ -229,5 +229,22 @@ items above.
 - [ ] **Hub unplugged: sign off after 5 minutes.** Started but the result was
   not recorded.
 
+Tray app (debug build), same day:
+
+- [x] **Icon and tooltip.** Grey ring, `Do Not Disturb Sign — Off`.
+- [x] **Left click toggles** the sign and the icon (red dot when on).
+- [x] **Physical button updates the icon** within a second.
+- [x] **Menu** has the six items in the planned order.
+- [x] **Sign unplugged.** Orange badge and "sign unreachable" within about
+  ten seconds; recovers on replug. The badge is clearly visible at tray size
+  (the "!" inside it is not legible, the tooltip says which fault it is).
+- [x] **Hub unplugged while the app runs.** "Button hub not connected", no
+  crash, recovers by itself on replug. This also re-confirms the plug-in fix.
+- [x] **Exit.** Icon removed with no ghost, sign turned off.
+- [x] **Button with the app closed** still toggles the sign.
+- [x] **App started before the hub.** Shows "not connected", then connects
+  by itself when the hub is plugged in.
+
 Still owed: everything unchecked in the lists above that is not covered here,
-including the real LED circuit, all tray app checks and the Teams sign-in.
+including the real LED circuit, sleep/lock/sign-out behaviour, start with
+Windows (needs the published exe) and the Teams sign-in.
