@@ -252,6 +252,13 @@ Tray app (debug build), same day:
   turned the sign on at once. Done without Teams, so the "Follow Teams
   re-tick after wake" part is still owed.
 
+Published exe (`publish/DndTray.exe`), same day:
+
+- [x] **Sign out and start with Windows.** Start with Windows was ticked on
+  first run; the sign turned off at sign-out; after signing back in the app
+  started by itself, connected to the hub and a left click turned the sign
+  on. The start-up entry was removed from the test PC afterwards.
+
 Still owed: everything unchecked in the lists above that is not covered here,
-including the real LED circuit, sign-out behaviour, start with Windows (needs
-the published exe), the Teams sign-in and the Teams side of sleep and unlock.
+including the real LED circuit, the 5-minute sign timeout, the Teams sign-in
+and the Teams side of sleep and unlock.
