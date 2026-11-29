@@ -37,12 +37,8 @@ C:\src\flutter\bin\flutter.bat build apk --debug
 
 `minSdk` is 31 (Android 12) and the manifest declares `BLUETOOTH_SCAN` with
 `neverForLocation` (plus `BLUETOOTH_CONNECT`), so no location permission is
-needed and Location services can stay off. The app uses
-`flutter_blue_plus` and `permission_handler`. `flutter_blue_plus` is under the
-FlutterBluePlus License 1.6: free for personal, non-commercial and nonprofit
-use, but a paid licence is required for any for-profit use. This project is a
-personal, non-commercial gift, so that is fine; do not ship the app
-commercially without a licence.
+needed and Location services can stay off. The app uses `universal_ble`
+(BSD-3-Clause) for Bluetooth LE and `permission_handler` (MIT) for permissions.
 
 ## Pins
 
