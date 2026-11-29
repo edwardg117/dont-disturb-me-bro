@@ -4,7 +4,7 @@
 // keeps the link healthy for LINK_TIMEOUT_MS. A PC can read and set the
 // state over USB serial (see dnd_protocol.h); every log line starts with '#'.
 #include <dnd_espnow.h>
-#include <stdarg.h>
+#include <dnd_log.h>
 
 #include "config.h"
 #include "secrets.h"  // PEER_MAC (sign), DND_PMK, DND_LMK
@@ -14,8 +14,7 @@
 #endif
 
 #define DEBOUNCE_MS 30
-#define CMD_LINE_MAX 64       // received command line, including the NUL
-#define SERIAL_BUF_SIZE 1024  // USB CDC TX ring and RX queue
+#define CMD_LINE_MAX 64  // received command line, including the NUL
 
 enum Source { SRC_BOOT, SRC_BUTTON, SRC_PC, SRC_PHONE };
 
@@ -74,36 +73,11 @@ static const char* srcName(Source src) {
   }
 }
 
-// Queues one whole line, or drops it if the TX ring cannot take all of it
-// (no PC reading). Never blocks: setup() sets the TX timeout to 0. Dropping
-// whole lines keeps a short write from gluing a log onto a protocol line.
-static void writeLine(const char* s, size_t len) {
-  if (len == 0 || Serial.availableForWrite() < (int)len) return;
-  Serial.write((const uint8_t*)s, len);
-}
-
-static void writeLine(const char* s) { writeLine(s, strlen(s)); }
-
-// printf for '#' log lines; fmt must end with '\n'.
-static void logPrintf(const char* fmt, ...) {
-  char buf[96];
-  va_list ap;
-  va_start(ap, fmt);
-  int n = vsnprintf(buf, sizeof buf, fmt, ap);
-  va_end(ap);
-  if (n <= 0) return;
-  if ((size_t)n >= sizeof buf) {  // truncated: keep it one terminated line
-    n = sizeof buf - 1;
-    buf[n - 1] = '\n';
-  }
-  writeLine(buf, n);
-}
-
 // Sends the state line for the snapshot checkStateChanged() last latched.
 static void writeState() {
   char buf[48];
   int n = dndFormatState(buf, sizeof buf, reportedOn, reportedLink, srcName(wantedSrc));
-  if (n > 0 && (size_t)n < sizeof buf) writeLine(buf, n);
+  if (n > 0 && (size_t)n < sizeof buf) dndWriteLine(buf, n);
 }
 
 bool wantedOn() { return wanted; }
@@ -137,7 +111,7 @@ static void sendWanted() {
   lastSendMs = millis();
   DndMsg msg = {DND_MAGIC, DND_SET, (uint8_t)wanted, ++seq};
   bool ok = sign.sendMsg(msg);
-  logPrintf("# send on=%u seq=%lu%s\n", msg.on, (unsigned long)msg.seq, ok ? "" : " failed");
+  dndLogf("# send on=%u seq=%lu%s\n", msg.on, (unsigned long)msg.seq, ok ? "" : " failed");
 }
 
 void setWanted(bool on, Source src) {
@@ -151,7 +125,7 @@ static void handleLine(const char* line) {
   DndCmd cmd = dndParseLine(line);
   switch (cmd) {
     case CMD_HELLO:
-      writeLine(DND_HELLO_REPLY "\n");
+      dndWriteLine(DND_HELLO_REPLY "\n");
       break;
     case CMD_GET:
       writeState();
@@ -165,7 +139,7 @@ static void handleLine(const char* line) {
       break;
     }
     default:
-      writeLine("ERR\n");
+      dndWriteLine("ERR\n");
       break;
   }
 }
@@ -203,19 +177,13 @@ static void onState(const DndMsg& msg) {
 void setup() {
   pinMode(BUTTON_PIN, INPUT_PULLUP);
 
-  Serial.setTxBufferSize(SERIAL_BUF_SIZE);
-  Serial.setRxBufferSize(SERIAL_BUF_SIZE);
-  Serial.begin(115200);
-  // HWCDC otherwise waits up to 20 x 100 ms per write once its TX ring is
-  // full (port closed or not read), which stalls the heartbeat. With 0 a
-  // write takes what fits and returns at once.
-  Serial.setTxTimeoutMs(0);
-  writeLine("# hub-c6 boot\n");
+  dndSerialBegin();  // non-blocking output: see dnd_log.h
+  dndWriteLine("# hub-c6 boot\n");
 
   rxQueue = xQueueCreate(8, sizeof(DndMsg));
   sign.setHandler(onState, DND_STATE);
   if (!dndRadioBegin(DND_PMK) || !sign.begin()) {
-    writeLine("# error radio\n");
+    dndWriteLine("# error radio\n");
   }
   dndLogRadio();
 
@@ -241,7 +209,7 @@ void loop() {
   while (xQueueReceive(rxQueue, &msg, 0) == pdTRUE) {
     uint32_t t = millis();
     lastAckMs = t != 0 ? t : 1;
-    logPrintf("# ack on=%u seq=%lu\n", msg.on, (unsigned long)msg.seq);
+    dndLogf("# ack on=%u seq=%lu\n", msg.on, (unsigned long)msg.seq);
   }
 
   // Forget an expired ack so millis() wraparound can never revive it.

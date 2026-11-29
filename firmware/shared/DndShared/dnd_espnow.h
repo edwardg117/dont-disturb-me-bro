@@ -1,6 +1,8 @@
 // Encrypted unicast ESP-NOW peer shared by the hub and the sign.
 // Built on the Arduino ESP_NOW library of esp32 core 3.3.12.
 #pragma once
+
+#include "dnd_log.h"
 #include <Arduino.h>
 #include <WiFi.h>
 #include <ESP32_NOW.h>

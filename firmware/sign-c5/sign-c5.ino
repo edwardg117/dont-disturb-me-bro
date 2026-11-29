@@ -1,6 +1,7 @@
 // Sign (XIAO ESP32-C5): receives SET from the hub over encrypted ESP-NOW,
 // drives the LED output and replies STATE with the actual pin level.
 #include <dnd_espnow.h>
+#include <dnd_log.h>
 
 #include "config.h"
 #include "secrets.h"  // PEER_MAC (hub), DND_PMK, DND_LMK
@@ -25,13 +26,13 @@ void setup() {
   pinMode(STATUS_LED_PIN, OUTPUT);
   setSign(false);
 
-  Serial.begin(115200);
-  Serial.println("# sign-c5 boot");
+  dndSerialBegin();  // non-blocking output: see dnd_log.h
+  dndWriteLine("# sign-c5 boot\n");
 
   rxQueue = xQueueCreate(8, sizeof(DndMsg));
   hub.setHandler(onSet, DND_SET);
   if (!dndRadioBegin(DND_PMK) || !hub.begin()) {
-    Serial.println("# error radio");
+    dndWriteLine("# error radio\n");
   }
   dndLogRadio();
 }
@@ -42,16 +43,16 @@ void loop() {
     setSign(msg.on);
     lastSetMs = millis();
     timedOut = false;
-    Serial.printf("# set on=%u seq=%lu\n", msg.on, (unsigned long)msg.seq);
+    dndLogf("# set on=%u seq=%lu\n", msg.on, (unsigned long)msg.seq);
     DndMsg reply = {DND_MAGIC, DND_STATE, (uint8_t)digitalRead(LED_PIN), msg.seq};
     if (!hub.sendMsg(reply)) {
-      Serial.printf("# state on=%u seq=%lu failed\n", reply.on, (unsigned long)reply.seq);
+      dndLogf("# state on=%u seq=%lu failed\n", reply.on, (unsigned long)reply.seq);
     }
   }
 
   if (!timedOut && millis() - lastSetMs > SIGN_SILENCE_MS) {
     timedOut = true;
     setSign(false);
-    Serial.println("# timeout");
+    dndWriteLine("# timeout\n");
   }
 }
