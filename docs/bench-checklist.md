@@ -344,3 +344,10 @@ phone.
 - [x] **Range (2026-11-29).** Hub on the desk, phone in the next room: the
   toggle works through one wall. Distance not measured. Real use is through
   glass, which is the easier case.
+
+- [x] **Retest after the hub's disconnect-reason change (`a9f5f29`),
+  2026-11-29.** Hub reflashed; `hub_serial_test.py COM3` ALL PASS; 30 s soak
+  15 of 15 acknowledged. On the phone, after forgetting the hub and
+  cancelling at the code prompt, the app shows "Hub not found" for 10 to
+  30 s and then prompts to pair again. Accepted by the author. Whether
+  "Pairing failed" itself now appears sooner was not recorded.
