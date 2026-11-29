@@ -37,8 +37,71 @@ C:\src\flutter\bin\flutter.bat build apk --debug
 
 `minSdk` is 31 (Android 12) and the manifest declares `BLUETOOTH_SCAN` with
 `neverForLocation` (plus `BLUETOOTH_CONNECT`), so no location permission is
-needed and Location services can stay off. The app uses `universal_ble`
-(BSD-3-Clause) for Bluetooth LE and `permission_handler` (MIT) for permissions.
+needed and Location services can stay off.
+
+Dependencies:
+
+| Package | Licence | Use |
+|---|---|---|
+| `universal_ble` 3.4.2 | BSD-3-Clause | Bluetooth LE |
+| `permission_handler` | MIT | Bluetooth permissions |
+
+(`flutter_blue_plus` was tried first and dropped: it needs a paid licence for
+for-profit use, and its Gradle script sends the app's package name, label and
+version to an external URL on every build.)
+
+### Building the APK
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File mobile/build-apk.ps1
+```
+
+The script runs `flutter test` (49 tests), then `flutter build apk --release`,
+and copies the result to `publish/DndSign.apk` (about 43 MB; `publish/` is
+git-ignored), printing its path and size. It uses `flutter` from PATH, or
+`C:\src\flutter\bin\flutter.bat` if that is missing, and stops with an error
+if the tests or the build fail. Copy the APK to the phone and open it there.
+
+### Bluetooth protocol
+
+The hub advertises as `DND Sign` whenever no phone is connected.
+
+| Item | Value |
+|---|---|
+| Service UUID (advertised) | `f1bcaf76-36e2-44e0-a246-bbaddfa3274c` |
+| State characteristic | `98b51522-63e8-44f9-b8c9-447bd5677d79`: read, write (with response), notify |
+| Status characteristic | `a1613e03-b2b1-478d-8491-2aa9b2223322`: read, notify |
+
+- State is exactly 1 byte, `0x00` off or `0x01` on (the hub's wanted state).
+  A write of any other length or value is ignored.
+- Status is exactly 1 byte, `0x00` sign unreachable or `0x01` link healthy.
+- A write is acknowledged at once; the new state arrives as a notification,
+  like every other change.
+- Every read, write and subscription needs an encrypted, authenticated bond.
+  The hub shows no screen, so the phone types the 6-digit `BLE_PASSKEY` (see
+  Secrets) the first time. The bond is kept, so later connections ask for
+  nothing.
+
+### Coexistence with the sign link
+
+ESP-NOW and Bluetooth share the hub's one radio, so this was measured
+(`tools/bench/link_soak.py`, details in `docs/bench-checklist.md` under "Hub
+Bluetooth service"): with a phone connected and subscribed for 600 s, all 323
+sends were acknowledged, there were zero `link=0` and the longest gap was
+about 2 s. The hub button stayed instant. Results from a real phone are in
+"Phone app on a real phone" at the end of the same file.
+
+### Known limitations
+
+- Android 12 or newer only.
+- Works only while the app is open on screen; there is no background service.
+- One phone at a time.
+- Bluetooth range has not been measured yet.
+- The release APK is signed with the Flutter template's debug key. An update
+  built on a different PC is signed with a different key, so the old app must
+  be uninstalled first.
+- After a cancelled or wrong code, "Pairing failed" takes about a minute to
+  appear.
 
 ## Pins
 

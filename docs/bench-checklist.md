@@ -293,3 +293,35 @@ Sign link, measured with `tools/bench/link_soak.py`:
 
 Not yet checked: a second phone while one is connected; out of range and
 back; a stranger pairing without a code; a run of several hours.
+
+# Phone app on a real phone (phone plan, Task 4), 2026-11-29
+
+Release APK built from `1f6f0e5`, copied to an Android phone over USB and
+installed from the file. "DND Sign" was forgotten in Bluetooth settings
+first, so pairing started from nothing.
+
+- [x] **First run.** Bluetooth permission prompt, "Looking for the hub",
+  the code prompt, then "Connected" with the sign's real state.
+- [x] **Toggle.** The button switches the sign both ways.
+- [x] **Desk button.** The app follows a press on the hub.
+- [x] **Sign unplugged.** "Sign unreachable", and back to "Connected" on
+  replug.
+- [x] **Hub unplugged.** "Hub not found", and it reconnects on replug with
+  no code.
+- [x] **Close and reopen.** Connected again with no code.
+- [x] **Bluetooth off.** "Bluetooth is off" with a button that turns it
+  back on.
+- [x] **Cancel at the code prompt.** The app keeps retrying and shows
+  "Pairing failed" with "Try again" after about a minute, not at once.
+  Cancelling before the code prompt appears causes no problem.
+- [x] **Try again after a cancel.** Up to about 30 s to find the hub, then
+  the code prompt and "Connected".
+- [x] **Appearance.** "DO NOT DISTURB" fits on one line inside the round
+  button (screenshot checked).
+
+Known and accepted: "Pairing failed" after a cancelled or wrong code takes
+about a minute, because the phone does not report the failure directly and
+the app falls back to counting three dropped connections.
+
+Not yet checked: the tray app and the phone app running together; range
+through a wall; a second phone.

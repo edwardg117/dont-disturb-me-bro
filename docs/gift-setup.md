@@ -16,6 +16,32 @@ Merry Christmas! Three steps and you are done.
 The first time, Windows may say it "protected your PC" because the app comes
 from an unknown publisher. Click **More info**, then **Run anyway**.
 
+## The phone app (Android)
+
+You can also switch the sign from your phone. It needs Android 12 or newer.
+
+1. **Install it:** open the file `DndSign.apk` on your phone. Android will ask
+   to allow installing apps from this source: allow it, then tap **Install**.
+2. **Open it** (the app is called DND Sign) and allow Bluetooth when it asks.
+   The screen says "Looking for the hub" for a moment. Stay within a few
+   metres of the button on your desk.
+3. **Type the code:** Android asks for a pairing code. Type the 6 digits from
+   this card. You only do this once.
+
+   Code: ______
+
+When the screen says "Connected", tap the big round button to switch the sign on
+or off. The phone only works while the app is open.
+
+**If it says "Pairing failed":** it can take about a minute to appear after a
+wrong or cancelled code. Tap **Try again** and type the code from the card. If
+the phone never asks for a code, forget "DND Sign" in the phone's Bluetooth
+settings and reopen the app.
+
+Other messages: "Hub not found" means move closer to the button; "Sign
+unreachable" means check the sign is plugged in; "Bluetooth is off" has a
+button to turn it on.
+
 ## What lights the sign
 
 - A press of the button on your desk.
