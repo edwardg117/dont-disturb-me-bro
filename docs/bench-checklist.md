@@ -340,3 +340,7 @@ Measured by the controller on the Bluetooth firmware:
 
 Still owed: range through a wall; tray app and phone app together; a second
 phone.
+
+- [x] **Range (2026-11-29).** Hub on the desk, phone in the next room: the
+  toggle works through one wall. Distance not measured. Real use is through
+  glass, which is the easier case.
