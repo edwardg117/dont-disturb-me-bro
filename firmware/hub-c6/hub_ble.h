@@ -86,7 +86,7 @@ public:
   void onAuthenticationComplete(ble_gap_conn_desc* desc, int status) override {
     bool ok = status == 0 && desc != nullptr && desc->sec_state.encrypted && desc->sec_state.authenticated;
     hubBlePushEvent(ok ? HUB_BLE_AUTH_OK : HUB_BLE_AUTH_FAILED);
-    if (!ok && desc != nullptr) server->disconnect(desc->conn_handle);
+    if (!ok && desc != nullptr) server->disconnect(desc->conn_handle, BLE_ERR_AUTH_FAIL);  // 0x05, the reason the app waits for
   }
 
 private:

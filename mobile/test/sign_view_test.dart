@@ -68,7 +68,7 @@ void main() {
   test('pairingFailed', () {
     check(const HubSnapshot(HubPhase.pairingFailed),
         headline: dots, status: 'Pairing failed',
-        hint: 'Forget "DND Sign" in Bluetooth settings, then try again.',
+        hint: 'Try again. If it keeps failing, forget "DND Sign" in Bluetooth settings first.',
         tone: SignTone.warning, toggle: false, fix: 'Try again');
   });
   test('bluetoothOff', () {

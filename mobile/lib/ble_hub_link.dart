@@ -197,7 +197,7 @@ class RetryPolicy {
   /// bond lost) goes here, in the order it arrives. The first one decides the
   /// attempt and is the only one counted; [alreadyFailed] is true for later
   /// ones, which return null unless they turn the attempt into a pairing
-  /// failure (for example the hub's 0x06 disconnect arriving after the
+  /// failure (for example the hub's 0x05 disconnect arriving after the
   /// subscribe already failed with `deviceDisconnected`).
   AttemptOutcome? onFailureSignal(AttemptFacts f,
       {required bool alreadyFailed}) {

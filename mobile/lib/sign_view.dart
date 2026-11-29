@@ -71,7 +71,7 @@ SignView signViewFor(HubSnapshot s) {
       return const SignView(
           headline: _pending,
           status: 'Pairing failed',
-          hint: 'Forget "DND Sign" in Bluetooth settings, then try again.',
+          hint: 'Try again. If it keeps failing, forget "DND Sign" in Bluetooth settings first.',
           tone: SignTone.warning,
           toggleEnabled: false,
           fixLabel: 'Try again');

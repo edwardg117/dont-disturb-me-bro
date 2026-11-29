@@ -91,7 +91,7 @@ void main() {
 
   testWidgets('pairing failed hint', (tester) async {
     await pumpScreen(tester, const HubSnapshot(HubPhase.pairingFailed));
-    expect(textOf(tester, 'hint'), contains('Forget "DND Sign"'));
+    expect(textOf(tester, 'hint'), contains('forget "DND Sign"'));
   });
 
   testWidgets('sign unreachable still writes', (tester) async {
