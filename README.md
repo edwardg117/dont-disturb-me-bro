@@ -123,9 +123,26 @@ So: pyserial `ser.dtr = False; ser.rts = False` before `ser.open()` (see
 `DtrEnable = false`, `RtsEnable = false` and `Handshake.None` (the defaults).
 Never use RTS/CTS hardware handshake. Keep DTR low too.
 
-The hub never waits for the PC: if nothing is reading, output is dropped
-whole lines at a time. Send `HELLO` after opening and ignore anything that
-arrives before its `DND-HUB 1` reply.
+**The boards are silent until a program speaks to them.** Neither board
+sends anything over USB after power-up. The first byte a program sends turns
+output on, so always send `HELLO` after opening and ignore anything that
+arrives before its `DND-HUB 1` reply. If lines stop being collected (the
+program has gone away), the board discards what is queued and goes silent
+again until the next input. The hub never waits for the PC. The sign has no
+commands; send it an empty line to see its logs (`tools/bench/capture.py`
+does this, and the hub answers that line with `ERR`).
+
+Why it works this way (found on the bench, 2026-11-29; the code is in
+`firmware/shared/DndShared/dnd_log.h`):
+
+- A board cannot tell whether a program has its port open, only that it is
+  plugged in. Printing regardless filled the USB output buffer, and each
+  print then blocked for up to about 2 s. The sign reacted to the button
+  that late whenever its port was not being read.
+- After a physical plug-in (not after a reset) the Arduino core's USB output
+  did not start: replies were queued but never left the board. Restarting
+  the output path when a program first speaks fixes it. A reset with the
+  port already enumerated does not reproduce this, so test it by unplugging.
 
 ## Windows tray app
 

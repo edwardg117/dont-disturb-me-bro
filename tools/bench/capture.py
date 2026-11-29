@@ -36,6 +36,9 @@ def main() -> int:
         print(__doc__.strip(), file=sys.stderr)
         return 1
     try:
+        # The boards stay silent until a program sends something. The hub
+        # answers this empty line with ERR; the sign just starts logging.
+        ser.write(b"\n")
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             line = ser.readline()

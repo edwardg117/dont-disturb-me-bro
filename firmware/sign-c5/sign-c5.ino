@@ -38,6 +38,9 @@ void setup() {
 }
 
 void loop() {
+  // Any input means a program is listening; the sign has no commands.
+  while (Serial.read() >= 0) dndSerialHeard();
+
   DndMsg msg;
   if (xQueueReceive(rxQueue, &msg, pdMS_TO_TICKS(10)) == pdTRUE) {
     setSign(msg.on);

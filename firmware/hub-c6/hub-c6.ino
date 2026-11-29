@@ -152,6 +152,7 @@ static void pollSerial() {
   for (int budget = 256; budget > 0; budget--) {
     int c = Serial.read();
     if (c < 0) return;
+    dndSerialHeard();  // a program is listening: see dnd_log.h
     if (c == '\n') {
       if (lineLen > 0 && lineBuf[lineLen - 1] == '\r') lineLen--;
       lineBuf[lineLen] = '\0';

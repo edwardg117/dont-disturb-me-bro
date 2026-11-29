@@ -205,3 +205,29 @@ Record the date and result next to each item when done.
   restarts; after unlock or wake the sign follows Teams at once, after the
   re-tick at the next poll (within about 20 s). Check at least the unlock
   case. Result: ______
+
+# Results from the hands-on run, 2026-11-29
+
+Done with a person at the bench. These supersede the matching unchecked
+items above.
+
+- [x] **Button, five presses and a 3 s hold.** Six state changes logged for
+  six presses; the hold counted once.
+- [x] **C5 built-in LED polarity.** Lit when the hub reports `on=1`.
+  `STATUS_LED_ACTIVE_LOW` is correct as shipped.
+- [x] **Sign unplugged and replugged while on.** Hub reported `link=0` six
+  seconds after the unplug and `link=1` when the sign returned; the light
+  came back without a press.
+- [x] **Hub on a charger.** The button toggles the sign with no PC.
+- [x] **Sign reacts late when its port is unread (found and fixed).** Before:
+  the sign's reply to each hub message arrived about 2 s late. After: seven
+  of seven replies immediate, with the sign's port unread for 70 s.
+- [x] **Hub mute after a physical plug-in (found and fixed).** Before: the hub
+  ran and obeyed commands but sent nothing to the PC. After: it answers the
+  first `HELLO` after a plug-in. Confirmed on one replug with the fix in
+  place; re-check with the tray app (start the app after plugging the hub in).
+- [ ] **Hub unplugged: sign off after 5 minutes.** Started but the result was
+  not recorded.
+
+Still owed: everything unchecked in the lists above that is not covered here,
+including the real LED circuit, all tray app checks and the Teams sign-in.
