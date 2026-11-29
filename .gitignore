@@ -11,3 +11,13 @@ __pycache__/
 bin/
 obj/
 publish/
+
+# Flutter / Android (mobile/)
+.dart_tool/
+.flutter-plugins-dependencies
+*.iml
+.gradle/
+local.properties
+*.jks
+*.keystore
+key.properties

@@ -16,6 +16,32 @@ arduino-cli core install esp32:esp32
 python -m pip install -r tools/bench/requirements.txt
 ```
 
+## Phone app (Android, `mobile/`)
+
+A Flutter app that toggles the sign over Bluetooth LE. Android only, sideloaded.
+
+Toolchain installed on the build PC (not on PATH; call it by full path):
+
+| Item | Version | Location |
+|---|---|---|
+| Flutter (stable) | 3.50.1, Dart 3.14.0 | `C:\src\flutter` |
+| Android SDK | platform 36, build-tools 36.0.0, platform-tools | `C:\src\android-sdk` |
+
+```
+cd mobile
+C:\src\flutter\bin\flutter.bat pub get
+C:\src\flutter\bin\flutter.bat test
+C:\src\flutter\bin\flutter.bat analyze
+C:\src\flutter\bin\flutter.bat build apk --debug
+```
+
+`minSdk` is 31 (Android 12), so no location permission is needed. The app uses
+`flutter_blue_plus` and `permission_handler`. `flutter_blue_plus` is under the
+FlutterBluePlus License 1.6: free for personal, non-commercial and nonprofit
+use, but a paid licence is required for any for-profit use. This project is a
+personal, non-commercial gift, so that is fine; do not ship the app
+commercially without a licence.
+
 ## Pins
 
 | Board | Pad | GPIO | Use | Set in |
