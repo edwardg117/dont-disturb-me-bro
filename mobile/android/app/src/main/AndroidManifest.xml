@@ -1,6 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Bluetooth LE to the hub. minSdk is 31, and the scan is never used
+         for location, so no location permission is requested or needed. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <application
-        android:label="dnd_sign"
+        android:label="Do Not Disturb Sign"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
