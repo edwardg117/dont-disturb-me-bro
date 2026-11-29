@@ -351,3 +351,9 @@ phone.
   cancelling at the code prompt, the app shows "Hub not found" for 10 to
   30 s and then prompts to pair again. Accepted by the author. Whether
   "Pairing failed" itself now appears sooner was not recorded.
+
+- [x] **Real LED circuit on a breadboard (2026-11-29).** Wired by the
+  author as described under "Real LED circuit" and reported working as
+  expected. Not yet soldered or fitted in the sign. Brightness, the
+  5-minute "hub unplugged" timeout with the real LEDs, and heat after a
+  long run were not reported.
