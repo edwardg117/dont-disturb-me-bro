@@ -245,6 +245,13 @@ Tray app (debug build), same day:
 - [x] **App started before the hub.** Shows "not connected", then connects
   by itself when the hub is plugged in.
 
+- [x] **Lock and unlock (Win + L).** Sign stayed on while locked and after
+  unlock; no "(paused)"; the button still worked afterwards.
+- [x] **Sleep and wake.** Sign turned off as the PC went to sleep and stayed
+  off; after waking the app was connected, not paused, and a left click
+  turned the sign on at once. Done without Teams, so the "Follow Teams
+  re-tick after wake" part is still owed.
+
 Still owed: everything unchecked in the lists above that is not covered here,
-including the real LED circuit, sleep/lock/sign-out behaviour, start with
-Windows (needs the published exe) and the Teams sign-in.
+including the real LED circuit, sign-out behaviour, start with Windows (needs
+the published exe), the Teams sign-in and the Teams side of sleep and unlock.
