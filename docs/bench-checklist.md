@@ -357,3 +357,7 @@ phone.
   expected. Not yet soldered or fitted in the sign. Brightness, the
   5-minute "hub unplugged" timeout with the real LEDs, and heat after a
   long run were not reported.
+
+- [x] **Hub unplugged: sign off after 5 minutes (2026-11-29).** With the
+  real LEDs on the breadboard, the sign stayed lit after the hub was
+  unplugged and turned itself off after 5 minutes. Reported by the author.
