@@ -2,15 +2,26 @@
 // every change is sent to the sign as SET over encrypted ESP-NOW, and the
 // current state is re-sent every HEARTBEAT_MS. Each STATE the sign returns
 // keeps the link healthy for LINK_TIMEOUT_MS. A PC can read and set the
-// state over USB serial (see dnd_protocol.h); every log line starts with '#'.
+// state over USB serial (see dnd_protocol.h), and a bonded phone over
+// Bluetooth LE (hub_ble.h); every log line starts with '#'.
 #include <dnd_espnow.h>
 #include <dnd_log.h>
 
 #include "config.h"
-#include "secrets.h"  // PEER_MAC (sign), DND_PMK, DND_LMK
+#include "secrets.h"  // PEER_MAC (sign), DND_PMK, DND_LMK, BLE_PASSKEY
+#include "hub_ble.h"  // phone control over Bluetooth LE
 
 #if BUTTON_PIN < 0
 #error "BUTTON_PIN must be a GPIO number (>= 0)"
+#endif
+
+// A leading zero would make C read the code as octal; the range rules it out.
+#ifndef BLE_PASSKEY
+#error "BLE_PASSKEY is not defined: add it to secrets.h (see secrets.example.h)"
+#elif BLE_PASSKEY == 123456
+#error "BLE_PASSKEY is the example code 123456: pick a random one"
+#elif BLE_PASSKEY < 100000 || BLE_PASSKEY > 999999
+#error "BLE_PASSKEY must be 6 digits, 100000-999999"
 #endif
 
 #define DEBOUNCE_MS 30
@@ -91,6 +102,7 @@ bool linkHealthy() {
 void onStateChanged() {
   stateReports++;
   writeState();
+  hubBleReport(reportedOn, reportedLink);
 }
 
 static void checkStateChanged() {
@@ -188,14 +200,22 @@ void setup() {
   }
   dndLogRadio();
 
+  if (!hubBleBegin(BLE_PASSKEY)) {
+    dndWriteLine("# error ble\n");
+  }
+
   button.begin(buttonPressed(), millis());
   setWanted(false, SRC_BOOT);
+  hubBleReport(reportedOn, reportedLink);
 }
 
 void loop() {
   uint32_t now = millis();
 
   pollSerial();
+
+  bool phoneOn;
+  while (hubBlePollWrite(&phoneOn)) setWanted(phoneOn, SRC_PHONE);
 
   if (button.pressEdge(buttonPressed(), now)) {
     setWanted(!wantedOn(), SRC_BUTTON);

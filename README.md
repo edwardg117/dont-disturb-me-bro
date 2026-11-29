@@ -51,6 +51,14 @@ copy firmware\sign-c5\secrets.example.h firmware\sign-c5\secrets.h
   python -c "import secrets; print(', '.join('0x%02X' % b for b in secrets.token_bytes(16)))"
   ```
 
+- `BLE_PASSKEY` (hub only) is the 6-digit code a phone types to pair over
+  Bluetooth; it goes on the gift card. The build refuses `123456` and anything
+  outside 100000-999999. Pick one with:
+
+  ```powershell
+  python -c "import secrets; print(secrets.randbelow(900000) + 100000)"
+  ```
+
 New keys take effect only when both boards are reflashed; until then they
 ignore each other.
 
@@ -68,6 +76,11 @@ powershell -ExecutionPolicy Bypass -File tools/bench/build.ps1 -Sketch sign-c5 -
 `c5`. The script picks the FQBN with USB CDC on boot enabled, adds the
 shared library `firmware/shared/DndShared`, and writes output to `build/`.
 Close the tray app before uploading to the hub: it holds the port open.
+
+The hub runs ESP-NOW and Bluetooth LE together, which is too big for the
+default 1.2 MB app partition, so the `c6` FQBN also sets
+`PartitionScheme=no_ota` (2 MB app, no over-the-air updates). NVS, which holds
+the Bluetooth bonds, keeps the same place in flash.
 
 ## Bench tools
 

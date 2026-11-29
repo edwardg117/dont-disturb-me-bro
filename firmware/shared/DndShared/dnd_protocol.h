@@ -32,6 +32,17 @@ inline bool dndValid(const uint8_t* data, size_t len, uint8_t expectedType) {
   return m.magic == DND_MAGIC && m.type == expectedType && m.on <= 1;
 }
 
+// --- Bluetooth LE (hub <-> phone) -------------------------------------------
+// State: 1 byte, 0x00 off / 0x01 on (the hub's wanted state); read, write
+// with response, notify. Any other length or value written is ignored.
+// Status: 1 byte, 0x00 sign unreachable / 0x01 link healthy; read, notify.
+// Every access needs an encrypted, authenticated (passkey, MITM) bond.
+
+#define DND_BLE_NAME "DND Sign"
+#define DND_BLE_SERVICE_UUID "f1bcaf76-36e2-44e0-a246-bbaddfa3274c"
+#define DND_BLE_STATE_UUID "98b51522-63e8-44f9-b8c9-447bd5677d79"
+#define DND_BLE_STATUS_UUID "a1613e03-b2b1-478d-8491-2aa9b2223322"
+
 // --- USB serial protocol (hub <-> PC) ---------------------------------------
 // 115200 baud, ASCII, one command per '\n'-terminated line, case-sensitive.
 

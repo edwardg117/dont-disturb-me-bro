@@ -23,8 +23,12 @@ $ErrorActionPreference = 'Stop'
 # that means "Enabled" varies per board in the esp32 core (on the XIAO C3 it is
 # "default"), so check boards.txt; in core 3.3.12 it is CDCOnBoot=cdc for both
 # the XIAO C6 and C5.
+#
+# The hub (C6) runs ESP-NOW and Bluetooth LE together, which no longer fits the
+# default 1.2 MB app partition, so it uses "No OTA (2MB APP/2MB SPIFFS)". It
+# never updates over the air, and NVS (Bluetooth bonds) stays where it was.
 $fqbn = @{
-    'c6' = 'esp32:esp32:XIAO_ESP32C6:CDCOnBoot=cdc'
+    'c6' = 'esp32:esp32:XIAO_ESP32C6:CDCOnBoot=cdc,PartitionScheme=no_ota'
     'c5' = 'esp32:esp32:XIAO_ESP32C5:CDCOnBoot=cdc'
 }[$Board]
 
