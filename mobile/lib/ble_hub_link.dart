@@ -43,15 +43,25 @@ import 'hub_protocol.dart';
 //   2. A subscribe or read fails with an authentication-type error code
 //      ([isAuthErrorName]), or `unknownError` carrying Android GATT status 137
 //      (GATT_AUTH_FAIL).
-//   3. The attempt's own disconnect event carries Android HCI reason 0x05
+//   3. A disconnect event during the attempt carries Android HCI reason 0x05
 //      (AUTHENTICATION_FAILURE) or 0x06 (PIN_OR_KEY_MISSING), typically a
-//      stale bond on the phone.
+//      stale bond on the phone. The code is recorded whenever the event
+//      arrives, also after an operation has already failed: on a link loss
+//      the plugin first fails every pending operation with
+//      `deviceDisconnected` and only then posts the disconnect event
+//      (UniversalBlePlugin.kt, STATE_DISCONNECTED -> cleanUpConnection ->
+//      failPendingOperations, then onConnectionChanged).
 //   4. Fallback, so a silent cancel never loops for ever: three attempts in a
-//      row in which the hub disconnected us (a disconnect event that arrived
-//      before this attempt had failed for any other reason) after the link
-//      was up and before authenticating. Local timeouts, discovery errors and
-//      a missing service do not count here, and any attempt that ends some
-//      other way breaks the run.
+//      row in which the hub dropped us after the link was up and before
+//      authenticating. A hub drop is decided when the attempt first fails and
+//      is counted once: either the disconnect event came first, or an
+//      operation failed with `deviceDisconnected` - in both cases while the
+//      app had not itself asked to disconnect this attempt. The app's own
+//      disconnect fails pending operations the same way and its event looks
+//      alike, so only the app's own flag ([AttemptFacts.ownDisconnect], set
+//      in _retryLater) tells them apart. Local timeouts, other discovery
+//      errors and a missing service are not hub drops, and any attempt that
+//      ends some other way breaks the run.
 // Anything else is an ordinary failure. After three failures in a row that
 // are not pairing failures, the screen shows "Hub not found" while retrying
 // continues underneath.
@@ -74,9 +84,11 @@ class AttemptFacts {
   /// Native (Android HCI) code of this attempt's disconnect event, if any.
   int? disconnectNativeCode;
 
-  /// The hub disconnected us after the link was up and before authentication
-  /// (and before this attempt had failed for another reason).
+  /// The hub dropped us after the link was up and before authentication.
   bool remoteDropBeforeAuth = false;
+
+  /// The app itself asked to disconnect this attempt (its clean-up).
+  bool ownDisconnect = false;
 }
 
 /// Owns the current attempt number and that attempt's [AttemptFacts]. Every
@@ -104,23 +116,41 @@ class AttemptTracker {
   bool recordAuthenticated(int attempt) =>
       _set(attempt, (f) => f.authenticated = true);
 
-  bool recordAuthError(int attempt) =>
-      _set(attempt, (f) => f.authError = true);
+  /// A failed operation. [deviceDisconnected] is true for the plugin's
+  /// `deviceDisconnected` error, which it raises for every pending operation
+  /// when the link goes down; before authentication, and unless the app had
+  /// asked to disconnect, that is the hub dropping us.
+  bool recordOpError(int attempt,
+          {bool authError = false, bool deviceDisconnected = false}) =>
+      _set(attempt, (f) {
+        if (authError) f.authError = true;
+        if (deviceDisconnected) _markDrop(f);
+      });
+
+  /// The app is about to disconnect this attempt itself.
+  bool recordOwnDisconnect(int attempt) =>
+      _set(attempt, (f) => f.ownDisconnect = true);
 
   /// The pairing state stream said "not paired". Ignored once authenticated.
   bool recordBondLost(int attempt) => _set(attempt, (f) {
         if (!f.authenticated) f.bondFailed = true;
       });
 
-  /// A disconnect event. [failureHandled] is true when this attempt had
-  /// already failed (so the disconnect is our own clean-up, not the hub's).
-  bool recordDisconnect(int attempt, int? nativeCode,
-          {required bool failureHandled}) =>
-      _set(attempt, (f) {
-        if (failureHandled) return;
-        f.disconnectNativeCode = nativeCode;
-        if (f.linkUp && !f.authenticated) f.remoteDropBeforeAuth = true;
+  /// A disconnect event. Its native code is always kept (the first non-zero
+  /// one), whatever happened before; it is a hub drop unless the app asked
+  /// for the disconnect.
+  bool recordDisconnect(int attempt, int? nativeCode) => _set(attempt, (f) {
+        if (nativeCode != null && nativeCode != 0) {
+          f.disconnectNativeCode ??= nativeCode;
+        }
+        _markDrop(f);
       });
+
+  static void _markDrop(AttemptFacts f) {
+    if (f.linkUp && !f.authenticated && !f.ownDisconnect) {
+      f.remoteDropBeforeAuth = true;
+    }
+  }
 
   bool _set(int attempt, void Function(AttemptFacts) change) {
     if (attempt != _id) return false;
@@ -161,6 +191,22 @@ class RetryPolicy {
     return f.bondFailed ||
         f.authError ||
         (code != null && hciAuthReasons.contains(code));
+  }
+
+  /// Every failure signal of an attempt (operation error, disconnect event,
+  /// bond lost) goes here, in the order it arrives. The first one decides the
+  /// attempt and is the only one counted; [alreadyFailed] is true for later
+  /// ones, which return null unless they turn the attempt into a pairing
+  /// failure (for example the hub's 0x06 disconnect arriving after the
+  /// subscribe already failed with `deviceDisconnected`).
+  AttemptOutcome? onFailureSignal(AttemptFacts f,
+      {required bool alreadyFailed}) {
+    if (!alreadyFailed) return onAttemptFailed(f);
+    if (pairingSignal(f)) {
+      reset();
+      return AttemptOutcome.pairingFailed;
+    }
+    return null;
   }
 
   /// Call once per failed attempt.
@@ -570,8 +616,7 @@ class BleHubLink implements HubLink {
       );
       _connSub = UniversalBle.connectionChangeStream(id).listen((change) {
         if (change.isConnected) return;
-        if (!_tracker.recordDisconnect(attempt, change.nativeErrorCode,
-            failureHandled: _retryTimer != null)) {
+        if (!_tracker.recordDisconnect(attempt, change.nativeErrorCode)) {
           return;
         }
         _onFailure(attempt);
@@ -639,9 +684,11 @@ class BleHubLink implements HubLink {
           timeout: const Duration(seconds: 10)));
     } catch (e) {
       if (attempt != _attempt) return;
-      if (e is UniversalBleException &&
-          isAuthErrorName(e.code.name, details: e.details)) {
-        _tracker.recordAuthError(attempt);
+      if (e is UniversalBleException) {
+        _tracker.recordOpError(attempt,
+            authError: isAuthErrorName(e.code.name, details: e.details),
+            deviceDisconnected:
+                e.code == UniversalBleErrorCode.deviceDisconnected);
       }
       _onFailure(attempt);
     }
@@ -663,16 +710,9 @@ class BleHubLink implements HubLink {
   /// starts the 2 s wait; during the wait only a pairing signal still counts.
   void _onFailure(int attempt) {
     if (attempt != _attempt) return;
-    if (_retryTimer != null) {
-      // This attempt's failure is already counted; a late pairing signal
-      // (for example the bond result after the disconnect) still wins.
-      if (RetryPolicy.pairingSignal(_facts)) {
-        _policy.reset();
-        unawaited(_pairingFailed(attempt));
-      }
-      return;
-    }
-    final outcome = _policy.onAttemptFailed(_facts);
+    final outcome = _policy.onFailureSignal(_facts,
+        alreadyFailed: _retryTimer != null);
+    if (outcome == null) return;
     if (outcome == AttemptOutcome.pairingFailed) {
       unawaited(_pairingFailed(attempt));
       return;
@@ -698,6 +738,8 @@ class BleHubLink implements HubLink {
     _statusSub = null;
     final id = _deviceId;
     if (id != null) {
+      // Mark first: the plugin reports our own disconnect just like the hub's.
+      _tracker.recordOwnDisconnect(attempt);
       unawaited(UniversalBle.disconnect(id, timeout: const Duration(seconds: 5))
           .catchError((Object _) {}));
     } else if (_scanning) {
