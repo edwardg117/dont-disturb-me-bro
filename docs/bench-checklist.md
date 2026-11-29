@@ -262,3 +262,34 @@ Published exe (`publish/DndTray.exe`), same day:
 Still owed: everything unchecked in the lists above that is not covered here,
 including the real LED circuit, the 5-minute sign timeout, the Teams sign-in
 and the Teams side of sleep and unlock.
+
+# Hub Bluetooth service (phone plan, Task 1), 2026-11-29
+
+Branch `build/phone`. Hub flashed with the Bluetooth firmware (larger app
+partition, `PartitionScheme=no_ota`); the sign's firmware is unchanged.
+
+Sign link, measured with `tools/bench/link_soak.py`:
+
+| Run | Sends | Acked | `link=0` | Longest ack gap |
+|---|---|---|---|---|
+| Old firmware, 120 s | 60 | 60 | 0 | 2.03 s |
+| Bluetooth firmware, no phone, 120 s | 60 | 60 | 0 | 2.05 s |
+| Bluetooth firmware, phone connected and subscribed, 600 s | 323 | 323 | 0 | 2.03 s |
+
+- [x] **Flash and regression.** First flash with the new partition table
+  kept the ESP-NOW pairing; `hub_serial_test.py COM3` ALL PASS; button
+  toggles the sign at once.
+- [x] **Pairing checks with nRF Connect on an Android phone** (all eight):
+  "DND Sign" found; a wrong code fails and the hub advertises again; the
+  right code pairs; State reads `00`/`01`; writing `01`/`00` switches the
+  sign and `02` changes nothing; a button press arrives as a State
+  notification; unplugging the sign turns Status to `00` within about 6 s
+  and back to `01` on replug; reconnecting asks for no code.
+- [x] **Button with a phone connected.** Well over ten presses during the
+  600 s run, none delayed.
+- [x] **Go/no-go: GO.** Zero link drops, 100 % acknowledged, longest gap
+  about 2 s. The script does not itself prove the phone stayed connected for
+  the whole run; that rests on the person watching the phone.
+
+Not yet checked: a second phone while one is connected; out of range and
+back; a stranger pairing without a code; a run of several hours.
