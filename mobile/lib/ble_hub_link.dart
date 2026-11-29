@@ -46,10 +46,15 @@ import 'hub_protocol.dart';
 //   3. The attempt's own disconnect event carries Android HCI reason 0x05
 //      (AUTHENTICATION_FAILURE) or 0x06 (PIN_OR_KEY_MISSING), typically a
 //      stale bond on the phone.
-//   4. Fallback: three attempts in a row that reached a link but lost it before
-//      authenticating, so a silent cancel never loops for ever.
-// Anything else is an ordinary failure. After three ordinary failures in a row
-// the screen shows "Hub not found" while retrying continues underneath.
+//   4. Fallback, so a silent cancel never loops for ever: three attempts in a
+//      row in which the hub disconnected us (a disconnect event that arrived
+//      before this attempt had failed for any other reason) after the link
+//      was up and before authenticating. Local timeouts, discovery errors and
+//      a missing service do not count here, and any attempt that ends some
+//      other way breaks the run.
+// Anything else is an ordinary failure. After three failures in a row that
+// are not pairing failures, the screen shows "Hub not found" while retrying
+// continues underneath.
 
 /// What one connection attempt observed. Created fresh for every attempt.
 @visibleForTesting
@@ -68,6 +73,60 @@ class AttemptFacts {
 
   /// Native (Android HCI) code of this attempt's disconnect event, if any.
   int? disconnectNativeCode;
+
+  /// The hub disconnected us after the link was up and before authentication
+  /// (and before this attempt had failed for another reason).
+  bool remoteDropBeforeAuth = false;
+}
+
+/// Owns the current attempt number and that attempt's [AttemptFacts]. Every
+/// record call names its attempt; a call for any other attempt is ignored, so
+/// a late event from an old attempt can never change the current facts.
+@visibleForTesting
+class AttemptTracker {
+  int _id = 0;
+  AttemptFacts _facts = AttemptFacts();
+
+  int get id => _id;
+  AttemptFacts get facts => _facts;
+
+  /// Starts a new attempt with empty facts and returns its number.
+  int next() {
+    _id++;
+    _facts = AttemptFacts();
+    return _id;
+  }
+
+  bool isCurrent(int attempt) => attempt == _id;
+
+  bool recordLinkUp(int attempt) => _set(attempt, (f) => f.linkUp = true);
+
+  bool recordAuthenticated(int attempt) =>
+      _set(attempt, (f) => f.authenticated = true);
+
+  bool recordAuthError(int attempt) =>
+      _set(attempt, (f) => f.authError = true);
+
+  /// The pairing state stream said "not paired". Ignored once authenticated.
+  bool recordBondLost(int attempt) => _set(attempt, (f) {
+        if (!f.authenticated) f.bondFailed = true;
+      });
+
+  /// A disconnect event. [failureHandled] is true when this attempt had
+  /// already failed (so the disconnect is our own clean-up, not the hub's).
+  bool recordDisconnect(int attempt, int? nativeCode,
+          {required bool failureHandled}) =>
+      _set(attempt, (f) {
+        if (failureHandled) return;
+        f.disconnectNativeCode = nativeCode;
+        if (f.linkUp && !f.authenticated) f.remoteDropBeforeAuth = true;
+      });
+
+  bool _set(int attempt, void Function(AttemptFacts) change) {
+    if (attempt != _id) return false;
+    change(_facts);
+    return true;
+  }
 }
 
 @visibleForTesting
@@ -110,11 +169,13 @@ class RetryPolicy {
       reset();
       return AttemptOutcome.pairingFailed;
     }
-    if (!f.authenticated) {
-      if (f.linkUp && ++_dropsBeforeAuth >= maxDropsBeforeAuth) {
+    if (!f.authenticated && f.remoteDropBeforeAuth) {
+      if (++_dropsBeforeAuth >= maxDropsBeforeAuth) {
         reset();
         return AttemptOutcome.pairingFailed;
       }
+    } else {
+      _dropsBeforeAuth = 0; // the run of hub disconnects is broken
     }
     _failures++;
     return quiet ? AttemptOutcome.hubNotFound : AttemptOutcome.searching;
@@ -163,8 +224,12 @@ class BleHubLink implements HubLink {
 
   bool _started = false;
   int _session = 0;
-  int _attempt = 0;
+  final AttemptTracker _tracker = AttemptTracker();
+  int get _attempt => _tracker.id;
+  AttemptFacts get _facts => _tracker.facts;
   bool _adapterOn = false;
+  bool _adapterKnown = false;
+  Timer? _probeTimer;
   StreamSubscription<AvailabilityState>? _adapterSub;
   final RetryPolicy _policy = RetryPolicy();
   final List<DateTime> _scanStarts = [];
@@ -180,7 +245,6 @@ class BleHubLink implements HubLink {
   Timer? _scanDelayTimer;
   String? _deviceId; // in memory only: never logged or stored
   bool _scanning = false;
-  AttemptFacts _facts = AttemptFacts();
   bool? _on;
   bool? _link;
 
@@ -229,6 +293,9 @@ class BleHubLink implements HubLink {
     _started = false;
     _session++;
     _adapterOn = false;
+    _adapterKnown = false;
+    _probeTimer?.cancel();
+    _probeTimer = null;
     _policy.reset();
     final adapterSub = _adapterSub;
     _adapterSub = null;
@@ -323,20 +390,40 @@ class BleHubLink implements HubLink {
     await _adapterSub?.cancel();
     if (session != _session) return;
     _adapterOn = false;
+    _adapterKnown = false;
     _adapterSub = UniversalBle.availabilityStream.listen(
       (s) => _onAdapter(session, s),
       onError: (Object _) {},
     );
     // The stream's first value comes from getBluetoothAvailabilityState(); if
     // that fails nothing arrives, so ask once more ourselves.
+    await _probeAdapter(session);
+  }
+
+  Future<void> _probeAdapter(int session) async {
     try {
       final now = await UniversalBle.getBluetoothAvailabilityState();
       _onAdapter(session, now);
     } catch (_) {}
+    if (session != _session || !_started || _adapterKnown) return;
+    // Still nothing known: an ordinary failure (counts toward "Hub not
+    // found"), then ask again in 2 s.
+    final outcome = _policy.onAttemptFailed(AttemptFacts());
+    _emit(HubSnapshot(outcome == AttemptOutcome.hubNotFound
+        ? HubPhase.hubNotFound
+        : HubPhase.searching));
+    _probeTimer?.cancel();
+    _probeTimer = Timer(const Duration(seconds: 2), () {
+      _probeTimer = null;
+      if (session == _session && !_adapterKnown) {
+        unawaited(_probeAdapter(session));
+      }
+    });
   }
 
   void _onAdapter(int session, AvailabilityState s) {
     if (!_started || session != _session) return;
+    if (s != AvailabilityState.unknown) _adapterKnown = true;
     switch (s) {
       case AvailabilityState.poweredOn:
         if (!_adapterOn) {
@@ -361,7 +448,7 @@ class BleHubLink implements HubLink {
   /// Releases everything the current attempt holds and makes any of its
   /// pending callbacks stale. Bumps [_attempt] synchronously. Never throws.
   Future<void> _abandonAttempt() async {
-    _attempt++;
+    _tracker.next();
     for (final t in [_notFoundTimer, _retryTimer, _scanDelayTimer]) {
       t?.cancel();
     }
@@ -378,7 +465,6 @@ class BleHubLink implements HubLink {
     _deviceId = null;
     final wasScanning = _scanning;
     _scanning = false;
-    _facts = AttemptFacts();
     _on = null;
     _link = null;
     for (final sub in subs) {
@@ -408,6 +494,12 @@ class BleHubLink implements HubLink {
     await cleanup;
     if (attempt != _attempt || !_started || !_adapterOn) return;
 
+    // Armed now, so a throttled scan start does not leave "Looking" up longer.
+    _notFoundTimer = Timer(const Duration(seconds: 10), () {
+      if (attempt == _attempt && _current.phase == HubPhase.searching) {
+        _emit(const HubSnapshot(HubPhase.hubNotFound));
+      }
+    });
     final now = DateTime.now();
     _scanStarts.removeWhere((t) => now.difference(t).inSeconds > 60);
     final delay = scanStartDelay(_scanStarts, now);
@@ -423,19 +515,12 @@ class BleHubLink implements HubLink {
   Future<void> _startScan(int attempt) async {
     _scanDelayTimer = null;
     _scanStarts.add(DateTime.now());
-    _notFoundTimer = Timer(const Duration(seconds: 10), () {
-      if (attempt == _attempt && _current.phase == HubPhase.searching) {
-        _emit(const HubSnapshot(HubPhase.hubNotFound));
-      }
-    });
     _scanSub = UniversalBle.scanStream.listen(
       (device) {
         if (attempt != _attempt) return;
         unawaited(_onFound(attempt, device.deviceId));
       },
-      onError: (Object _) {
-        if (attempt == _attempt) _retryLater(attempt);
-      },
+      onError: (Object _) => _onFailure(attempt),
     );
     try {
       _scanning = true;
@@ -444,7 +529,7 @@ class BleHubLink implements HubLink {
       );
     } catch (_) {
       _scanning = false;
-      if (attempt == _attempt) _retryLater(attempt);
+      _onFailure(attempt);
     }
   }
 
@@ -464,34 +549,36 @@ class BleHubLink implements HubLink {
         await UniversalBle.stopScan();
       } catch (_) {}
     }
-    if (attempt != _attempt) return;
+    // A scan error may have started the retry meanwhile: then the retry wins
+    // and this result is dropped (the next scan will find the hub again).
+    if (attempt != _attempt || _retryTimer != null) return;
     await _connect(attempt, deviceId);
   }
 
   // ----------------------------------------------------------- connecting
 
   Future<void> _connect(int attempt, String id) async {
-    final facts = _facts; // this attempt's own facts
     if (!_policy.quiet) _emit(const HubSnapshot(HubPhase.connecting));
     try {
       // Listen before connecting, so the events of this attempt are caught.
       _pairSub = UniversalBle.pairingStateStream(id).listen(
         (paired) {
-          if (attempt != _attempt || facts.authenticated || paired) return;
-          facts.bondFailed = true;
+          if (paired || !_tracker.recordBondLost(attempt)) return;
           _onFailure(attempt);
         },
         onError: (Object _) {},
       );
       _connSub = UniversalBle.connectionChangeStream(id).listen((change) {
-        if (attempt != _attempt || change.isConnected) return;
-        facts.disconnectNativeCode = change.nativeErrorCode;
+        if (change.isConnected) return;
+        if (!_tracker.recordDisconnect(attempt, change.nativeErrorCode,
+            failureHandled: _retryTimer != null)) {
+          return;
+        }
         _onFailure(attempt);
       });
 
       await UniversalBle.connect(id, timeout: const Duration(seconds: 15));
-      if (attempt != _attempt) return;
-      facts.linkUp = true;
+      if (!_tracker.recordLinkUp(attempt)) return;
 
       final services = await UniversalBle.discoverServices(id,
           timeout: const Duration(seconds: 15));
@@ -514,7 +601,7 @@ class BleHubLink implements HubLink {
         final link = decodeFlag(v);
         if (link == null) return;
         _link = link;
-        if (facts.authenticated) _emitConnected();
+        if (_facts.authenticated) _emitConnected();
       });
       _stateSub = UniversalBle.characteristicValueStream(id, stateUuid,
               serviceId: serviceUuid)
@@ -523,7 +610,7 @@ class BleHubLink implements HubLink {
         final on = decodeFlag(v);
         if (on == null) return;
         _on = on;
-        if (facts.authenticated) _emitConnected();
+        if (_facts.authenticated) _emitConnected();
       });
 
       // The first protected operation: Android shows its pairing dialog here
@@ -535,11 +622,11 @@ class BleHubLink implements HubLink {
           timeout: const Duration(seconds: 15));
       if (attempt != _attempt) return;
 
-      facts.authenticated = true;
+      _tracker.recordAuthenticated(attempt);
       _policy.onAuthenticated();
       final pairSub = _pairSub;
       _pairSub = null;
-      unawaited(pairSub?.cancel());
+      unawaited(pairSub?.cancel().catchError((Object _) {}));
       _emitConnected();
 
       // Status first, so `on` is never shown without `link`.
@@ -554,7 +641,7 @@ class BleHubLink implements HubLink {
       if (attempt != _attempt) return;
       if (e is UniversalBleException &&
           isAuthErrorName(e.code.name, details: e.details)) {
-        facts.authError = true;
+        _tracker.recordAuthError(attempt);
       }
       _onFailure(attempt);
     }

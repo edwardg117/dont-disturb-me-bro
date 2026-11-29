@@ -43,12 +43,36 @@ void main() {
           AttemptOutcome.searching);
     });
 
-    test('three link drops before auth give pairingFailed', () {
+    test('three hub disconnects before auth in a row give pairingFailed', () {
       final p = RetryPolicy();
+      AttemptFacts drop() => facts(linkUp: true, disconnect: 0x13)
+        ..remoteDropBeforeAuth = true;
+      expect(p.onAttemptFailed(drop()), AttemptOutcome.searching);
+      expect(p.onAttemptFailed(drop()), AttemptOutcome.searching);
+      expect(p.onAttemptFailed(drop()), AttemptOutcome.pairingFailed);
+    });
+
+    test('three discovery timeouts in a row give hubNotFound, not pairing',
+        () {
+      final p = RetryPolicy();
+      // Link up, then a local timeout / GATT 133 / missing service: no
+      // disconnect from the hub was observed.
+      final outcomes = [
+        for (var i = 0; i < 5; i++) p.onAttemptFailed(facts(linkUp: true))
+      ];
+      expect(outcomes, isNot(contains(AttemptOutcome.pairingFailed)));
+      expect(outcomes.sublist(0, 2), everyElement(AttemptOutcome.searching));
+      expect(outcomes.sublist(2), everyElement(AttemptOutcome.hubNotFound));
+    });
+
+    test('hub drop, timeout, hub drop is not a pairing failure', () {
+      final p = RetryPolicy();
+      AttemptFacts drop() =>
+          facts(linkUp: true)..remoteDropBeforeAuth = true;
+      expect(p.onAttemptFailed(drop()), AttemptOutcome.searching);
       expect(p.onAttemptFailed(facts(linkUp: true)), AttemptOutcome.searching);
-      expect(p.onAttemptFailed(facts(linkUp: true)), AttemptOutcome.searching);
-      expect(p.onAttemptFailed(facts(linkUp: true)),
-          AttemptOutcome.pairingFailed);
+      expect(p.onAttemptFailed(drop()), isNot(AttemptOutcome.pairingFailed));
+      expect(p.onAttemptFailed(drop()), isNot(AttemptOutcome.pairingFailed));
     });
 
     test('three ordinary failures show hub not found until a connect', () {
@@ -78,6 +102,88 @@ void main() {
       expect(p.onAttemptFailed(facts()), AttemptOutcome.searching);
       expect(p.onAttemptFailed(facts()), AttemptOutcome.searching);
       expect(p.onAttemptFailed(facts()), AttemptOutcome.hubNotFound);
+    });
+  });
+
+  group('AttemptTracker', () {
+    test('each attempt starts with empty facts', () {
+      final t = AttemptTracker();
+      final a1 = t.next();
+      t.recordLinkUp(a1);
+      t.recordDisconnect(a1, 0x06, failureHandled: false);
+      t.recordBondLost(a1);
+      t.recordAuthError(a1);
+      expect(RetryPolicy.pairingSignal(t.facts), isTrue);
+
+      final a2 = t.next();
+      expect(a2, isNot(a1));
+      final f = t.facts;
+      expect(f.linkUp, isFalse);
+      expect(f.bondFailed, isFalse);
+      expect(f.authError, isFalse);
+      expect(f.disconnectNativeCode, isNull);
+      expect(f.remoteDropBeforeAuth, isFalse);
+      expect(RetryPolicy.pairingSignal(f), isFalse);
+    });
+
+    test('late events from an old attempt are ignored', () {
+      final t = AttemptTracker();
+      final a1 = t.next();
+      final a2 = t.next();
+      expect(t.recordDisconnect(a1, 0x05, failureHandled: false), isFalse);
+      expect(t.recordBondLost(a1), isFalse);
+      expect(t.recordAuthError(a1), isFalse);
+      expect(t.recordLinkUp(a1), isFalse);
+      expect(t.isCurrent(a2), isTrue);
+      expect(RetryPolicy.pairingSignal(t.facts), isFalse);
+    });
+
+    test('only a hub disconnect after link-up and before auth is a drop', () {
+      final t = AttemptTracker();
+      var a = t.next();
+      t.recordDisconnect(a, 0x3e, failureHandled: false); // connect failed
+      expect(t.facts.remoteDropBeforeAuth, isFalse);
+
+      a = t.next();
+      t.recordLinkUp(a);
+      t.recordDisconnect(a, 0x13, failureHandled: true); // our own clean-up
+      expect(t.facts.remoteDropBeforeAuth, isFalse);
+      expect(t.facts.disconnectNativeCode, isNull);
+
+      a = t.next();
+      t.recordLinkUp(a);
+      t.recordAuthenticated(a);
+      t.recordDisconnect(a, 0x13, failureHandled: false); // after auth
+      expect(t.facts.remoteDropBeforeAuth, isFalse);
+
+      a = t.next();
+      t.recordLinkUp(a);
+      t.recordDisconnect(a, 0x13, failureHandled: false);
+      expect(t.facts.remoteDropBeforeAuth, isTrue);
+    });
+
+    test('stale bond then Try again with the hub off, through the tracker', () {
+      final t = AttemptTracker();
+      final p = RetryPolicy();
+      var a = t.next();
+      t.recordLinkUp(a);
+      t.recordDisconnect(a, 0x06, failureHandled: false);
+      expect(p.onAttemptFailed(t.facts), AttemptOutcome.pairingFailed);
+
+      // Try again: scans that never find the hub; an old event arrives late.
+      p.reset();
+      final outcomes = <AttemptOutcome>[];
+      for (var i = 0; i < 3; i++) {
+        final old = a;
+        a = t.next();
+        t.recordDisconnect(old, 0x06, failureHandled: false);
+        outcomes.add(p.onAttemptFailed(t.facts));
+      }
+      expect(outcomes, [
+        AttemptOutcome.searching,
+        AttemptOutcome.searching,
+        AttemptOutcome.hubNotFound,
+      ]);
     });
   });
 
