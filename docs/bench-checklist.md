@@ -325,3 +325,18 @@ the app falls back to counting three dropped connections.
 
 Not yet checked: the tray app and the phone app running together; range
 through a wall; a second phone.
+
+# Final regression (phone plan, Task 5), 2026-11-29
+
+Measured by the controller on the Bluetooth firmware:
+
+- `hub_serial_test.py COM3`: ALL PASS (max reply latency 94 ms).
+- `dotnet test windows/DndSign.sln`: 188 of 188 passed.
+- `link_soak.py COM3 120`: sends=60 acks=60 link0=0 max_ack_gap=2.02 s.
+  Whether the phone was connected during this run was not confirmed; the
+  600 s run in the "Hub Bluetooth service" section is the one with a phone
+  connected.
+- `mobile/build-apk.ps1`: exit 0.
+
+Still owed: range through a wall; tray app and phone app together; a second
+phone.

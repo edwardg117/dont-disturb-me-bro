@@ -22,7 +22,7 @@ You can also switch the sign from your phone. It needs Android 12 or newer.
 
 1. **Install it:** open the file `DndSign.apk` on your phone. Android will ask
    to allow installing apps from this source: allow it, then tap **Install**.
-2. **Open it** (the app is called DND Sign) and allow Bluetooth when it asks.
+2. **Open it** (the app is called "Do Not Disturb Sign") and allow Bluetooth when it asks.
    The screen says "Looking for the hub" for a moment. Stay within a few
    metres of the button on your desk.
 3. **Type the code:** Android asks for a pairing code. Type the 6 digits from

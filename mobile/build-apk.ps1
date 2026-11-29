@@ -16,27 +16,27 @@ if ($flutter) {
 } elseif (Test-Path 'C:\src\flutter\bin\flutter.bat') {
     $flutter = 'C:\src\flutter\bin\flutter.bat'
 } else {
-    Write-Error 'Flutter not found: it is not on PATH and C:\src\flutter\bin\flutter.bat does not exist.'
+    [Console]::Error.WriteLine('Flutter not found: it is not on PATH and C:\src\flutter\bin\flutter.bat does not exist.')
     exit 1
 }
 
 Push-Location $appDir
 try {
     & $flutter pub get
-    if ($LASTEXITCODE -ne 0) { Write-Error 'flutter pub get failed'; exit 1 }
+    if ($LASTEXITCODE -ne 0) { [Console]::Error.WriteLine('flutter pub get failed'); exit 1 }
 
     & $flutter test
-    if ($LASTEXITCODE -ne 0) { Write-Error 'flutter test failed; no APK built'; exit 1 }
+    if ($LASTEXITCODE -ne 0) { [Console]::Error.WriteLine('flutter test failed; no APK built'); exit 1 }
 
     & $flutter build apk --release
-    if ($LASTEXITCODE -ne 0) { Write-Error 'flutter build apk failed'; exit 1 }
+    if ($LASTEXITCODE -ne 0) { [Console]::Error.WriteLine('flutter build apk failed'); exit 1 }
 } finally {
     Pop-Location
 }
 
 $built = Join-Path $appDir 'build\app\outputs\flutter-apk\app-release.apk'
 if (-not (Test-Path $built)) {
-    Write-Error "Build reported success but $built is missing."
+    [Console]::Error.WriteLine("Build reported success but $built is missing.")
     exit 1
 }
 

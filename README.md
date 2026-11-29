@@ -56,7 +56,7 @@ version to an external URL on every build.)
 powershell -NoProfile -ExecutionPolicy Bypass -File mobile/build-apk.ps1
 ```
 
-The script runs `flutter test` (49 tests), then `flutter build apk --release`,
+The script runs `flutter test`, then `flutter build apk --release`,
 and copies the result to `publish/DndSign.apk` (about 43 MB; `publish/` is
 git-ignored), printing its path and size. It uses `flutter` from PATH, or
 `C:\src\flutter\bin\flutter.bat` if that is missing, and stops with an error
