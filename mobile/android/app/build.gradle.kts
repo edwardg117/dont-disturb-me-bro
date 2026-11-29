@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "au.com.dndsign.dnd_sign"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37  // permission_handler_android needs 37; Flutter 3.50.1 defaults to 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
